@@ -116,13 +116,15 @@
           "poll_interval": "Poll interval (seconds)",
           "spin": "SPIN (remote engine start/stop)",
           "enable_commands": "Enable remote commands",
-          "vins": "Vehicles to import (leave empty for all vehicles in the account)"
+          "vins": "Vehicles to import (leave empty for all vehicles in the account)",
+          "enable_trips": "Enable trip statistics (monthly)"
         },
         "data_description": {
           "poll_interval": "Seconds between API polls (60-3600). Polling faster than 5 minutes may hit VW rate limits.",
           "spin": "Optional security PIN used by engine start/stop. Stored in the config entry; redacted in diagnostics.",
           "enable_commands": "Controls whether lock, honk/flash and engine actions are exposed.",
-          "vins": "Select one or more vehicles after discovery; leave empty to import every vehicle in the account."
+          "vins": "Select one or more vehicles after discovery; leave empty to import every vehicle in the account.",
+          "enable_trips": "Fetch monthly trip statistics from the Carnet endpoint (cached hourly; only read-only GETs; GPS locations are stripped). Disable to skip trip requests entirely."
         }
       }
     }
@@ -182,6 +184,48 @@
       },
       "heading": {
         "name": "Heading"
+      },
+      "ethanol_level": {
+        "name": "Ethanol level"
+      },
+      "service_plan": {
+        "name": "Service plan"
+      },
+      "service_dealer": {
+        "name": "Service dealer"
+      },
+      "trip_distance_month": {
+        "name": "Trip distance month"
+      },
+      "trip_count_month": {
+        "name": "Trip count month"
+      },
+      "trip_avg_fuel_economy": {
+        "name": "Trip avg fuel economy"
+      },
+      "trip_avg_speed": {
+        "name": "Trip avg speed"
+      },
+      "last_trip_distance": {
+        "name": "Last trip distance"
+      },
+      "last_trip_fuel_economy": {
+        "name": "Last trip fuel economy"
+      },
+      "last_trip_avg_speed": {
+        "name": "Last trip avg speed"
+      },
+      "last_trip_stops": {
+        "name": "Last trip stops"
+      },
+      "last_trip_start": {
+        "name": "Last trip start"
+      },
+      "last_trip_end": {
+        "name": "Last trip end"
+      },
+      "zapay": {
+        "name": "Zapay"
       }
     },
     "binary_sensor": {
@@ -231,6 +275,9 @@
       },
       "engine_stop": {
         "name": "Stop engine"
+      },
+      "open_zapay": {
+        "name": "Open Zapay"
       }
     }
   },

@@ -18,10 +18,11 @@ import logging
 import math
 import re
 import time
+import unicodedata
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,9 @@ from .models import VehicleState, format_timestamp
 LOGGER = logging.getLogger(__name__)
 
 DEFAULT_API_BASE_URL = "https://myvw-core-api.itd.vw.com.br/api/"
+SOB_API_BASE_URL = "https://sob-api-global.itd.vw.com.br/api/"
+DEALER_API_BASE_URL = "https://myvw-international-dealers.itd.vw.com.br/api/"
+ZAPAY_URL = "https://vw.usezapay.com.br/"
 CONFIG_PATH = "v2/core/configuration/country"
 GARAGE_PATH = "v2/core/vehicles/garage"
 CARNET_GARAGE_PATH = "v2/carnet/garage"
@@ -67,6 +71,13 @@ PAIRING_REQUEST_PATH = "v2/carnet/pair/vehicle/{vehicle_id}/pairingRequests/{req
 PAIRING_REQUESTS_PATH = "v2/carnet/pair/vehicle/{vehicle_id}/pairingRequests/"
 STATUS_REFRESH_PATH = "v2/carnet/vehiclesStatus/vehicle/{vehicle_id}/refresh"
 HISTORY_PATH = "v2/carnet/history/vehicle/{vehicle_id}/correlationId/{correlation_id}"
+MAINTENANCE_DETAILED_PATH = (
+    "v1/service-package/maintenance/detailed/{model_code_id}/{dealer_region}/{revision}"
+)
+SERVICE_OFFERS_PATH = "v1/service-package/offers/{model_code_id}/{dealer_code}"
+DEALER_BY_CODE_PATH = "v1/dealers/byCode/{partner_id}"
+TRIP_STATS_PATH = "v2/carnet/remotetripstats/vehicle/{vehicle_id}"
+TRIP_STATS_SUMMARY_PATH = "v2/carnet/remotetripstats/vehicle/{vehicle_id}/summary"
 CARNET_TERMS_PATH = "v2/carnet/tsds/securecontent/tos"
 CARNET_ACCEPT_TOS_PATH = "v2/carnet/tsds/enrollment/tos"
 CARNET_ACCEPT_OWNER_PATH = "v2/carnet/account/enrollment/owner"
@@ -75,6 +86,12 @@ CARNET_ACCEPT_PRIVACY_PATH = "v2/carnet/account/enrollment/privacy"
 MAX_GET_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 1.0
 ERROR_MESSAGE_LIMIT = 200
+SERVICE_CACHE_TTL = timedelta(hours=24)
+SERVICE_FAILURE_RETRY = timedelta(minutes=30)
+TRIP_CACHE_TTL = timedelta(hours=1)
+TRIP_FAILURE_RETRY = timedelta(minutes=15)
+TELEMETRY_FRESH_AGE = timedelta(days=7)
+RECENT_TRIPS_LIMIT = 10
 
 # Upstream telemetry timestamps like "2022-11-27 17:45" are naive; the app's
 # market is Brazil, so naive timestamps are interpreted as America/Sao_Paulo
@@ -194,6 +211,80 @@ class VehicleClient(ABC):
 # ---------------------------------------------------------------------------
 # Tolerant parsing helpers for upstream payloads.
 # ---------------------------------------------------------------------------
+def _normalize_base_url(url: str) -> str:
+    base = url.strip()
+    if not base.endswith("/"):
+        base += "/"
+    return base
+
+
+def _enabled_module_names(raw: Any) -> set[str]:
+    """Extract enabled module names from the config list or legacy boolean map."""
+    names: set[str] = set()
+    if isinstance(raw, Mapping):
+        for key, value in raw.items():
+            if value and isinstance(key, str) and key.strip():
+                names.add(key.strip())
+    elif isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, Mapping):
+                name = _text(_pick(item, "moduleName", "name"))
+            else:
+                name = _text(item)
+            if name:
+                names.add(name)
+    return names
+
+
+def _snake_case(key: str) -> str:
+    text = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", key.strip())
+    text = re.sub(r"[^0-9A-Za-z_]+", "_", text)
+    return re.sub(r"_+", "_", text).strip("_").lower()
+
+
+def _boolish(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"true", "1", "yes", "on", "available", "active"}:
+            return True
+        if text in {"false", "0", "no", "off", "not_available", "unavailable", "inactive"}:
+            return False
+    return None
+
+
+def _int_or_none(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(float(text))
+        except ValueError:
+            return None
+    return None
+
+
+def _text(value: Any) -> str | None:
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return None
+
+
 def parse_api_timestamp(value: Any) -> datetime | None:
     """Parse an upstream timestamp, returning ``None`` when invalid.
 
@@ -424,6 +515,547 @@ def _search_vehicle_id(
     return None
 
 
+# ---------------------------------------------------------------------------
+# SOB / dealer / trip statistics normalization helpers.
+# ---------------------------------------------------------------------------
+_ORDINAL_REVISIONS: dict[str, int] = {
+    "primeira": 1,
+    "first": 1,
+    "segunda": 2,
+    "second": 2,
+    "terceira": 3,
+    "third": 3,
+    "quarta": 4,
+    "fourth": 4,
+    "quinta": 5,
+    "fifth": 5,
+    "sexta": 6,
+    "sixth": 6,
+    "setima": 7,
+    "seventh": 7,
+    "oitava": 8,
+    "eighth": 8,
+    "nona": 9,
+    "ninth": 9,
+    "decima": 10,
+    "tenth": 10,
+}
+
+
+def _ordinal_revision(title: Any) -> int | None:
+    if not isinstance(title, str) or not title.strip():
+        return None
+    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii").lower()
+    for word, number in _ORDINAL_REVISIONS.items():
+        if re.search(rf"\b{word}\b", text):
+            return number
+    match = re.search(r"(\d+)\s*(?:a|o|st|nd|rd|th)?\s*revis", text)
+    if not match:
+        match = re.search(r"revis\w*\s*(\d+)", text)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _derive_revision_number(sob: Mapping[str, Any]) -> int | None:
+    next_service = _as_mapping(sob.get("nextService"))
+    from_title = _ordinal_revision(next_service.get("title"))
+    if from_title is not None and from_title > 0:
+        return from_title
+    history = sob.get("automaticVehicleHistorical")
+    if isinstance(history, list):
+        return len(history) + 1
+    planned = _as_mapping(sob.get("revisionPlannedDetail"))
+    from_plan = _int_or_none(planned.get("revisionCount"))
+    if from_plan is not None and from_plan > 0:
+        return from_plan
+    return None
+
+
+def _normalize_complementary_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    mapping = (
+        ("Id", "id", _int_or_none),
+        ("Preco", "price", _safe_float),
+        ("PrecoTotal", "total_price", _safe_float),
+        ("PrecoKit", "kit_price", _safe_float),
+        ("PrecoRegiao", "region_price", _safe_float),
+        ("ItemDescricao", "description", _text),
+        ("Tempo", "time", _safe_float),
+        ("Quantidade", "quantity", _safe_float),
+        ("Dica", "tip", _text),
+        ("Imagem", "image", _image_url),
+        ("TempoServico", "service_time", _text),
+        ("Periodicidade", "periodicity", _text),
+    )
+    for src, dst, converter in mapping:
+        if src in item:
+            value = converter(item.get(src))
+            if value is not None and value != "":
+                result[dst] = value
+    return result
+
+
+def _image_url(value: Any) -> str | None:
+    text = _text(value)
+    if text is None:
+        return None
+    if text.startswith("http://"):
+        return "https://" + text[len("http://") :]
+    return text
+
+
+def _normalize_replaced_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    mapping = (
+        ("Id", "id", _int_or_none),
+        ("Item", "item", _text),
+        ("Quantidade", "quantity", _safe_float),
+        ("Dica", "tip", _text),
+        ("UnidadeMedida", "unit", _text),
+        ("Imagem", "image", _image_url),
+    )
+    for src, dst, converter in mapping:
+        if src in item:
+            value = converter(item.get(src))
+            if value is not None and value != "":
+                result[dst] = value
+    return result
+
+
+def _normalize_checked_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    mapping = (
+        ("Id", "id", _int_or_none),
+        ("Item", "item", _text),
+        ("Dica", "tip", _text),
+        ("Imagem", "image", _image_url),
+    )
+    for src, dst, converter in mapping:
+        if src in item:
+            value = converter(item.get(src))
+            if value is not None and value != "":
+                result[dst] = value
+    return result
+
+
+def _normalize_maintenance_plan(body: Any) -> dict[str, Any]:
+    if not isinstance(body, Mapping) or not body:
+        return {}
+    if not any(
+        body.get(key) not in (None, "")
+        for key in (
+            "Revisao",
+            "RevisaoDesc",
+            "ItensComplementares",
+            "ItensSubstituidos",
+            "ItensVerificados",
+            "Preco",
+        )
+    ):
+        return {}
+    plan: dict[str, Any] = {
+        "description": _text(body.get("RevisaoDesc")),
+        "revision": _int_or_none(body.get("Revisao")),
+        "old_plan": _boolish(body.get("PlanoAntigo")),
+        "series_review": _boolish(body.get("RevisaoSerie")),
+        "duration": _text(body.get("TempoRevisao")),
+        "price": _safe_float(body.get("Preco"), minimum=0.0),
+        "discount": _safe_float(body.get("Desconto"), minimum=0.0),
+        "discount_price": _safe_float(body.get("PrecoDesconto"), minimum=0.0),
+        "complementary_items": [],
+        "replaced_items": [],
+        "checked_items": [],
+    }
+    for src, dst, converter in (
+        ("ItensComplementares", "complementary_items", _normalize_complementary_item),
+        ("ItensSubstituidos", "replaced_items", _normalize_replaced_item),
+        ("ItensVerificados", "checked_items", _normalize_checked_item),
+    ):
+        raw_items = body.get(src)
+        if isinstance(raw_items, list):
+            plan[dst] = [converter(item) for item in raw_items if isinstance(item, Mapping)]
+    return plan
+
+
+def _normalize_offer(item: Mapping[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    mapping = (
+        ("offerProviderId", "provider_id", _text),
+        ("offer", "name", _text),
+        ("value", "value", _safe_float),
+        ("promotionalValue", "promotional_value", _safe_float),
+        ("promotionalEnd", "promotional_end", _text),
+        ("author", "author", _text),
+        ("allCar", "all_car", _boolish),
+        ("isBigCar", "is_big_car", _boolish),
+        ("specialOffer", "special_offer", _boolish),
+        ("freeOffer", "free_offer", _boolish),
+    )
+    for src, dst, converter in mapping:
+        if src in item:
+            value = converter(item.get(src))
+            if value is not None and value != "":
+                result[dst] = value
+    return result
+
+
+def _normalize_localization(raw: Any) -> dict[str, Any]:
+    loc = _as_mapping(raw)
+    result: dict[str, Any] = {}
+    for src, dst in (
+        ("city", "city"),
+        ("state", "state"),
+        ("country", "country"),
+        ("district", "district"),
+        ("street", "street"),
+        ("zipCode", "zip_code"),
+        ("region", "region"),
+    ):
+        value = _pick(loc, src)
+        if value is not None and value != "":
+            result[dst] = value
+    return result
+
+
+def _normalize_service_flags(raw: Any) -> dict[str, bool]:
+    services = _as_mapping(raw)
+    result: dict[str, bool] = {}
+    for key, value in services.items():
+        if not isinstance(key, str) or not key.strip():
+            continue
+        flag = _boolish(value)
+        if flag is not None:
+            result[_snake_case(key)] = flag
+    return result
+
+
+def _normalize_opening_hours(raw: Any) -> dict[str, Any]:
+    hours = _as_mapping(raw)
+    result: dict[str, Any] = {}
+    boolean_keys = {
+        "opensSaturdays": "opens_saturdays",
+        "openSundays": "opens_sundays",
+        "opensSundays": "opens_sundays",
+        "opensHolidays": "opens_holidays",
+    }
+    for source_key, value in hours.items():
+        if not isinstance(source_key, str) or not source_key.strip():
+            continue
+        if source_key in boolean_keys:
+            flag = _boolish(value)
+            if flag is not None:
+                result[boolean_keys[source_key]] = flag
+            continue
+        text = _text(value)
+        if text is not None:
+            result[_snake_case(source_key)] = text
+    return result
+
+
+def _normalize_dealer_api(body: Any) -> dict[str, Any]:
+    item: Mapping[str, Any] | None = None
+    if isinstance(body, Mapping):
+        item = body
+    elif isinstance(body, list):
+        for candidate in body:
+            if isinstance(candidate, Mapping):
+                item = candidate
+                break
+    if item is None:
+        return {}
+    result: dict[str, Any] = {}
+    for src, dst in (
+        ("partnerID", "partner_id"),
+        ("name", "name"),
+        ("fullName", "full_name"),
+        ("isIntegrated", "is_integrated"),
+        ("establishmentType", "establishment_type"),
+    ):
+        value = item.get(src)
+        if src == "isIntegrated":
+            flag = _boolish(value)
+            if flag is not None:
+                result[dst] = flag
+        else:
+            text = _text(value)
+            if text is not None:
+                result[dst] = text
+    contact_raw = _as_mapping(item.get("contact"))
+    contact: dict[str, Any] = {}
+    for src, dst in (
+        ("phone", "phone"),
+        ("email", "email"),
+        ("serviceEmail", "service_email"),
+        ("url", "url"),
+        ("urlService", "url_service"),
+    ):
+        value = _text(contact_raw.get(src))
+        if value is not None:
+            contact[dst] = value
+    if contact:
+        result["contact"] = contact
+        for key in ("phone", "email", "url"):
+            if key in contact:
+                result.setdefault(key, contact[key])
+    services = _normalize_service_flags(item.get("services"))
+    if services:
+        result["services"] = services
+    localization = _normalize_localization(item.get("localization"))
+    if localization:
+        result["localization"] = localization
+    hours = _normalize_opening_hours(item.get("openingHours"))
+    if hours:
+        result["opening_hours"] = hours
+    return result
+
+
+def _normalize_dealer_config(raw_dealer: Any) -> dict[str, Any]:
+    dealer = _as_mapping(raw_dealer)
+    if not dealer:
+        return {}
+    result: dict[str, Any] = {}
+    for src, dst in (
+        ("partnerID", "partner_id"),
+        ("partnerId", "partner_id"),
+        ("code", "partner_id"),
+        ("dealerCode", "partner_id"),
+        ("name", "name"),
+        ("dealerPhone", "phone"),
+        ("phone", "phone"),
+    ):
+        value = _text(dealer.get(src))
+        if value is not None and not result.get(dst):
+            result[dst] = value
+    for src, dst in (
+        ("isIntegrated", "is_integrated"),
+        ("hasDealer", "has_dealer"),
+    ):
+        if src in dealer:
+            flag = _boolish(dealer.get(src))
+            if flag is not None:
+                result[dst] = flag
+    services = _normalize_service_flags(dealer.get("services"))
+    if services:
+        result["services"] = services
+    localization = _normalize_localization(dealer.get("localization"))
+    if localization:
+        result["localization"] = localization
+    if not any(result.get(key) for key in ("partner_id", "name", "phone")):
+        return {}
+    return result
+
+
+def _merge_dealer(base: Mapping[str, Any], extra: Mapping[str, Any]) -> dict[str, Any]:
+    merged: dict[str, Any] = dict(base)
+    for key, value in extra.items():
+        existing = merged.get(key)
+        if isinstance(value, Mapping) and isinstance(existing, Mapping):
+            merged[key] = _merge_dealer(existing, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _normalize_recall_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    mapping = (
+        ("serviceCampaignId", "campaign_id"),
+        ("campaignDescription", "description"),
+        ("campaignDetails", "details"),
+        ("title", "title"),
+        ("name", "name"),
+        ("status", "status"),
+        ("date", "date"),
+        ("showCustomer", "show_customer"),
+    )
+    result: dict[str, Any] = {}
+    known: set[str] = set()
+    for src, dst in mapping:
+        known.add(src)
+        if src in item:
+            value = item.get(src)
+            if value is not None and value != "":
+                if dst == "show_customer":
+                    flag = _boolish(value)
+                    if flag is not None:
+                        result[dst] = flag
+                elif isinstance(value, (str, int, float, bool)):
+                    result[dst] = value
+    for key, value in item.items():
+        if key in known or not isinstance(key, str) or not key.strip():
+            continue
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            result[_snake_case(key)] = value
+    return result
+
+
+def _normalize_schedule(raw_schedule: Any) -> dict[str, Any]:
+    if not isinstance(raw_schedule, Mapping) or not raw_schedule:
+        return {"scheduled": False}
+    appointment = _as_mapping(raw_schedule.get("Agendamento")) or raw_schedule
+    result: dict[str, Any] = {"scheduled": True}
+    for src, dst in (
+        ("DataAgendamentoInicio", "date_start"),
+        ("DataAgendamentoFim", "date_end"),
+        ("IdDealer", "dealer_code"),
+        ("IdStatus", "status_id"),
+        ("TipoAgendamento", "appointment_type"),
+    ):
+        appointment_value = _pick(appointment, src)
+        if appointment_value is not None and appointment_value != "":
+            result[dst] = appointment_value
+    dealer = _as_mapping(raw_schedule.get("Dealer"))
+    dealer_name = _pick(dealer, "Nome", "name", "NomeFantasia")
+    if isinstance(dealer_name, str) and dealer_name.strip():
+        result["dealer_name"] = dealer_name.strip()
+    if "dealer_code" not in result:
+        dealer_code = _pick(raw_schedule, "DN", "dealerCode", "partnerID")
+        if dealer_code is not None and dealer_code != "":
+            result["dealer_code"] = dealer_code
+    services = appointment.get("Servicos")
+    service_types: list[Any] = []
+    if isinstance(services, list):
+        for item in services:
+            if not isinstance(item, Mapping):
+                continue
+            raw_type = _pick(item, "TipoServico", "tipoServico")
+            if raw_type is None:
+                continue
+            parsed = _int_or_none(raw_type)
+            value: Any = parsed if parsed is not None else raw_type
+            if value not in service_types:
+                service_types.append(value)
+    result["service_types"] = service_types
+    return result
+
+
+def _map_seals(sob: Mapping[str, Any]) -> dict[str, Any]:
+    seals: dict[str, Any] = {}
+    for src, dst in (
+        ("hasWarrantySeal", "has_warranty_seal"),
+        ("hasCertificateService", "has_certificate_service"),
+        ("vehicleBefore2020", "vehicle_before_2020"),
+        ("hasAutomaticRevisions", "has_automatic_revisions"),
+    ):
+        if src in sob:
+            flag = _boolish(sob.get(src))
+            if flag is not None:
+                seals[dst] = flag
+    warranty = _as_mapping(sob.get("warrantyDetail"))
+    if warranty:
+        for src, dst in (
+            ("warrantyStatus", "warranty_status"),
+            ("type", "warranty_type"),
+            ("limitMonth", "warranty_months"),
+            ("extendedWarrantyMonth", "extended_warranty_months"),
+            ("limitWarrantyDate", "warranty_until"),
+        ):
+            value = warranty.get(src)
+            if value is not None and value != "":
+                seals[dst] = value
+        if "hasWarranty" in warranty:
+            flag = _boolish(warranty.get("hasWarranty"))
+            if flag is not None:
+                seals["has_warranty"] = flag
+    warranty_status = seals.get("warranty_status")
+    if isinstance(warranty_status, str) and warranty_status.strip():
+        seals["seal_ok"] = (
+            warranty_status.strip().upper() == "HAS_WARRANTY"
+            and seals.get("has_warranty_seal") is not False
+        )
+    has_certificate = seals.get("has_certificate_service")
+    if isinstance(has_certificate, bool):
+        seals["certificate_ok"] = has_certificate
+    revalidate = _as_mapping(sob.get("revalidateDetail"))
+    if revalidate:
+        normalized_revalidate: dict[str, Any] = {}
+        status = _text(revalidate.get("status"))
+        if status is not None:
+            normalized_revalidate["status"] = status
+            seals["revalidate_status"] = status
+        for src, dst in (
+            ("hasIntention", "has_intention"),
+            ("limitOdometer", "limit_odometer"),
+            ("limitDate", "limit_date"),
+        ):
+            if src not in revalidate:
+                continue
+            value = revalidate.get(src)
+            if dst == "has_intention":
+                flag = _boolish(value)
+                if flag is not None:
+                    normalized_revalidate[dst] = flag
+            elif value is not None and value != "":
+                normalized_revalidate[dst] = value
+        if normalized_revalidate:
+            seals["revalidate"] = normalized_revalidate
+    planned = _as_mapping(sob.get("revisionPlannedDetail"))
+    if planned:
+        revision_plan: dict[str, Any] = {}
+        for src, dst in (
+            ("revisions", "revisions"),
+            ("startDate", "start_date"),
+            ("endDate", "end_date"),
+        ):
+            text = _text(planned.get(src))
+            if text is not None:
+                revision_plan[dst] = text
+        revision_count = _int_or_none(planned.get("revisionCount"))
+        if revision_count is not None:
+            revision_plan["revision_count"] = revision_count
+        if revision_plan:
+            seals["revision_plan"] = revision_plan
+    return seals
+
+
+def _map_trip_summary(raw: Any) -> dict[str, Any]:
+    summary = _as_mapping(raw)
+    return {
+        "distance_km": _safe_float(_pick(summary, "totalDistanceDriven"), minimum=0.0),
+        "trip_count": _int_or_none(_pick(summary, "totalTrips")),
+        "avg_fuel_economy_kmpl": _safe_float(_pick(summary, "avgFuelEconomy"), minimum=0.0),
+        "avg_speed_kmh": _safe_float(_pick(summary, "avgSpeed"), minimum=0.0),
+    }
+
+
+def _epoch_ms_to_iso(value: Any) -> str | None:
+    parsed = parse_api_timestamp(value)
+    if parsed is None:
+        return None
+    return format_timestamp(parsed)
+
+
+def _normalize_trip_detail(item: Mapping[str, Any]) -> tuple[datetime | None, dict[str, Any]]:
+    trip_summary = _as_mapping(item.get("tripSummary"))
+    start_dt = parse_api_timestamp(item.get("startTime"))
+    end_dt = parse_api_timestamp(item.get("endTime"))
+    trip = {
+        "start": format_timestamp(start_dt) if start_dt is not None else None,
+        "end": format_timestamp(end_dt) if end_dt is not None else None,
+        "distance_km": _safe_float(_pick(trip_summary, "distanceDriven"), minimum=0.0),
+        "fuel_economy_kmpl": _safe_float(_pick(trip_summary, "fuelEconomy"), minimum=0.0),
+        "avg_speed_kmh": _safe_float(_pick(trip_summary, "avgSpeed"), minimum=0.0),
+        "stops": _int_or_none(item.get("tripStopCount")),
+    }
+    return start_dt, trip
+
+
+def _normalize_trip_comparison(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping) or not raw:
+        return None
+    saving = _boolish(raw.get("saving")) if "saving" in raw else None
+    return {
+        "avg_fuel_economy_variation_percent": _safe_float(
+            raw.get("avgFuelEconomyVariationPercent")
+        ),
+        "avg_speed_variation_percent": _safe_float(raw.get("avgSpeedVariationPercent")),
+        "total_distance_variation_percent": _safe_float(raw.get("totalDistanceVariationPercent")),
+        "saving": saving,
+        "previous_period_start": _epoch_ms_to_iso(raw.get("previousPeriodStart")),
+        "previous_period_end": _epoch_ms_to_iso(raw.get("previousPeriodEnd")),
+    }
+
+
 class VwVehicleClient(VehicleClient):
     """Live Meu VW / Carro Conectado vehicle client.
 
@@ -452,6 +1084,8 @@ class VwVehicleClient(VehicleClient):
         sleep: Callable[[float], None] | None = None,
         timeout: float = 30.0,
         base_url: str | None = None,
+        sob_base_url: str | None = None,
+        dealer_base_url: str | None = None,
     ) -> None:
         self.config = config
         self.auth = auth or VwAuthClient(
@@ -471,10 +1105,9 @@ class VwVehicleClient(VehicleClient):
         self._clock = clock or (lambda: datetime.now(UTC))
         self._sleep = sleep or time.sleep
         self.timeout = timeout
-        base = (base_url or DEFAULT_API_BASE_URL).strip()
-        if not base.endswith("/"):
-            base += "/"
-        self.base_url = base
+        self.base_url = _normalize_base_url(base_url or DEFAULT_API_BASE_URL)
+        self.sob_base_url = _normalize_base_url(sob_base_url or SOB_API_BASE_URL)
+        self.dealer_base_url = _normalize_base_url(dealer_base_url or DEALER_API_BASE_URL)
 
         self._session: Session | None = None
         self._config_payload: Mapping[str, Any] | None = None
@@ -489,6 +1122,8 @@ class VwVehicleClient(VehicleClient):
         self._validated_spin: str | None = None
         self._pairing_ids: dict[str, str] = {}
         self._pairing_private_keys: dict[str, str] = {}
+        self._service_cache: dict[tuple[Any, ...], tuple[datetime, Any]] = {}
+        self._trip_cache: dict[tuple[Any, ...], tuple[datetime, dict[str, Any]]] = {}
 
     # -- session management ---------------------------------------------------
     @property
@@ -623,11 +1258,17 @@ class VwVehicleClient(VehicleClient):
         params: Mapping[str, Any] | None = None,
         vin: str | None = None,
         extra_headers: Mapping[str, str] | None = None,
+        base_url: str | None = None,
+        retry_get: bool = True,
         _retry_auth: bool = True,
     ) -> Any:
         method = method.upper()
-        clean_path = path.lstrip("/")
-        url = self.base_url + clean_path
+        if path.startswith(("http://", "https://")):
+            clean_path = path
+            url = path
+        else:
+            clean_path = path.lstrip("/")
+            url = _normalize_base_url(base_url or self.base_url) + clean_path
         retries = 0
         while True:
             session = self._ensure_session()
@@ -653,7 +1294,7 @@ class VwVehicleClient(VehicleClient):
                 self._refresh_after_401()
                 _retry_auth = False
                 continue
-            if status in (500, 504) and method == "GET" and retries < MAX_GET_RETRIES:
+            if retry_get and status in (500, 504) and method == "GET" and retries < MAX_GET_RETRIES:
                 retries += 1
                 delay = RETRY_BACKOFF_SECONDS * retries
                 LOGGER.warning(
@@ -1168,6 +1809,17 @@ class VwVehicleClient(VehicleClient):
             if fuel is not None:
                 canonical["fuel_level_percent"] = fuel
         set_float(
+            "ethanol_level_percent",
+            (
+                "ethanolLevel",
+                "ethanol_level",
+                "ethanolPercent",
+                "ethanolLevelPercent",
+            ),
+            minimum=0.0,
+            maximum=100.0,
+        )
+        set_float(
             "fuel_consumption_kmpl",
             (
                 "long_fuel_consumption",
@@ -1418,7 +2070,7 @@ class VwVehicleClient(VehicleClient):
     def _map_service_info(
         config_payload: Mapping[str, Any], status_data: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """Extract service/warranty history from the live country config shape."""
+        """Extract service/warranty/dealer/recall data from the country config."""
         sob = _as_mapping(config_payload.get("sobConfig"))
         vehicle = _as_mapping(config_payload.get("vehicle"))
         service: dict[str, Any] = {}
@@ -1427,6 +2079,9 @@ class VwVehicleClient(VehicleClient):
             if next_service:
                 if next_service.get("km") is not None:
                     service["next_service_km"] = next_service.get("km")
+                normalized_next: dict[str, Any] = {}
+                if next_service.get("km") is not None:
+                    normalized_next["km"] = next_service.get("km")
                 for src, dst in (
                     ("date", "next_service_date"),
                     ("title", "next_service_title"),
@@ -1435,6 +2090,17 @@ class VwVehicleClient(VehicleClient):
                     value = next_service.get(src)
                     if isinstance(value, (str, int, float)) and str(value).strip():
                         service[dst] = value
+                for src, dst in (
+                    ("km", "km"),
+                    ("date", "date"),
+                    ("title", "title"),
+                    ("revisionType", "revision_type"),
+                ):
+                    value = next_service.get(src)
+                    if value is not None and value != "":
+                        normalized_next[dst] = value
+                if normalized_next:
+                    service["next_service"] = normalized_next
             warranty = _as_mapping(sob.get("warrantyDetail"))
             if warranty:
                 for src, dst in (
@@ -1478,6 +2144,34 @@ class VwVehicleClient(VehicleClient):
                 service["first_service_odometer_km"] = sob.get("firstServiceOdometer")
             if sob.get("engineType") is not None:
                 service["service_engine_type"] = sob.get("engineType")
+            seals = _map_seals(sob)
+            if seals:
+                service["seals"] = seals
+                for key in ("seal_ok", "certificate_ok", "revalidate_status"):
+                    if key in seals:
+                        service[key] = seals[key]
+            scheduled = _normalize_schedule(sob.get("schedule"))
+            service["scheduled"] = scheduled
+            recall_scheduled = bool(
+                scheduled.get("scheduled")
+                and any(str(item).strip() == "3" for item in scheduled.get("service_types", []))
+            )
+            service["recall_scheduled"] = recall_scheduled
+        else:
+            recall_scheduled = False
+        recalls = VwVehicleClient._map_recalls(config_payload)
+        if recalls or "recall" in config_payload:
+            normalized_recalls = [dict(item) for item in recalls]
+            service["recalls"] = normalized_recalls
+            service["recall_count"] = len(normalized_recalls)
+            service["has_recall"] = bool(normalized_recalls)
+            service["recall_scheduled"] = recall_scheduled
+        raw_dealer = _as_mapping(config_payload.get("dealer")) or _as_mapping(
+            config_payload.get("favoriteDealer")
+        )
+        dealer = _normalize_dealer_config(raw_dealer)
+        if dealer:
+            service["dealer"] = dealer
         if vehicle.get("lastVehicleServiceMileage") is not None:
             service["last_service_odometer_km"] = vehicle.get("lastVehicleServiceMileage")
         if isinstance(vehicle.get("vwServiceEndDate"), str):
@@ -1536,7 +2230,9 @@ class VwVehicleClient(VehicleClient):
         return health
 
     @staticmethod
-    def _map_vehicle_details(config_payload: Mapping[str, Any]) -> dict[str, Any]:
+    def _map_vehicle_details(
+        config_payload: Mapping[str, Any], *, now: datetime | None = None
+    ) -> dict[str, Any]:
         """Safe subset of static/manufacturing/connectivity fields (no identifiers)."""
         vehicle = _as_mapping(config_payload.get("vehicle"))
         carnet = _as_mapping(config_payload.get("carnet"))
@@ -1585,6 +2281,21 @@ class VwVehicleClient(VehicleClient):
             details["stolen_flag"] = carnet_vehicle.get("stolenFlag")
         if telemetry:
             put("telemetry_status", telemetry.get("statusDesc") or telemetry.get("status"))
+            raw_status = telemetry.get("status")
+            status_code = _int_or_none(raw_status)
+            if status_code is not None:
+                details["telemetry_status_code"] = status_code
+            telemetry_data = _as_mapping(telemetry.get("data"))
+            active = raw_status in (1, "1", True)
+            fresh_at = parse_api_timestamp(
+                telemetry_data.get("max_timestamp_long_fuel_consumption")
+            )
+            if fresh_at is not None:
+                details["telemetry_last_update"] = format_timestamp(fresh_at)
+            reference = now or datetime.now(UTC)
+            details["telemetry_fresh"] = bool(
+                active and fresh_at is not None and fresh_at >= reference - TELEMETRY_FRESH_AGE
+            )
         ocu = _as_mapping(carnet_vehicle.get("ocuSim"))
         if ocu:
             put("ocu_state", ocu.get("ocuState"))
@@ -1615,6 +2326,9 @@ class VwVehicleClient(VehicleClient):
                 details["trip_stats_available"] = any(
                     str(item.get("capability") or "").upper() == "AVAILABLE" for item in trip_stats
                 )
+        if "zapay" in _enabled_module_names(config_payload.get("modules")):
+            details["zapay_available"] = True
+            details["zapay_url"] = ZAPAY_URL
         return details
 
     @staticmethod
@@ -1623,7 +2337,322 @@ class VwVehicleClient(VehicleClient):
         service_list = recall.get("serviceList")
         if not isinstance(service_list, list):
             return ()
-        return tuple(dict(item) for item in service_list if isinstance(item, Mapping))
+        return tuple(
+            _normalize_recall_item(item) for item in service_list if isinstance(item, Mapping)
+        )
+
+    def _cached_optional_get(
+        self,
+        cache_key: tuple[Any, ...],
+        *,
+        base_url: str,
+        path: str,
+        label: str,
+        ttl: timedelta,
+        failure_ttl: timedelta = SERVICE_FAILURE_RETRY,
+        params: Mapping[str, Any] | None = None,
+        vin: str | None = None,
+    ) -> Any:
+        now = self._now()
+        cached = self._service_cache.get(cache_key)
+        if cached is not None:
+            fetched_at, value = cached
+            age = now - fetched_at
+            max_age = ttl if value is not None else min(ttl, failure_ttl)
+            if timedelta(0) <= age < max_age:
+                return value
+        try:
+            value = self._request(
+                "GET",
+                path,
+                base_url=base_url,
+                params=params,
+                vin=vin,
+                retry_get=False,
+            )
+        except Exception as exc:
+            LOGGER.warning("optional %s request failed: %s", label, exc)
+            self._service_cache[cache_key] = (now, None)
+            return None
+        self._service_cache[cache_key] = (now, value)
+        return value
+
+    @staticmethod
+    def _dealer_source(
+        config_payload: Mapping[str, Any],
+    ) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+        dealer = _as_mapping(config_payload.get("dealer"))
+        favorite = _as_mapping(config_payload.get("favoriteDealer"))
+        return dealer, favorite
+
+    def _enrich_service_info(
+        self, service: dict[str, Any], config_payload: Mapping[str, Any]
+    ) -> None:
+        """Fetch daily-cached SOB plan/offers and dealer details (read-only GETs)."""
+        sob = _as_mapping(config_payload.get("sobConfig"))
+        dealer_config, favorite = self._dealer_source(config_payload)
+        primary_dealer = dealer_config or favorite
+        dealer_code = _text(_pick(primary_dealer, "partnerID", "partnerId", "code", "dealerCode"))
+        if dealer_code is None and favorite:
+            dealer_code = _text(_pick(favorite, "partnerID", "partnerId", "code", "dealerCode"))
+        existing_dealer = service.get("dealer")
+        dealer: dict[str, Any] = (
+            dict(existing_dealer) if isinstance(existing_dealer, Mapping) else {}
+        )
+        if dealer_code:
+            api_body = self._cached_optional_get(
+                ("dealer", dealer_code),
+                base_url=self.dealer_base_url,
+                path=DEALER_BY_CODE_PATH.format(partner_id=quote(dealer_code, safe="")),
+                label=f"dealer {dealer_code}",
+                ttl=SERVICE_CACHE_TTL,
+            )
+            api_dealer = _normalize_dealer_api(api_body)
+            if api_dealer:
+                dealer = _merge_dealer(dealer, api_dealer)
+        if dealer:
+            service["dealer"] = dealer
+        if not sob:
+            return
+        model_code_id = _text(_pick(sob, "modelCodeId", "modelCodeid"))
+        if model_code_id == "0":
+            model_code_id = None
+        primary_localization = _as_mapping(primary_dealer.get("localization"))
+        dealer_region = _text(_pick(primary_localization, "region"))
+        if dealer_region is None:
+            favorite_localization = _as_mapping(favorite.get("localization"))
+            dealer_region = _text(_pick(favorite_localization, "region"))
+        revision_number = _derive_revision_number(sob)
+        plan_available = False
+        if model_code_id and dealer_region and revision_number is not None:
+            plan_path = MAINTENANCE_DETAILED_PATH.format(
+                model_code_id=quote(model_code_id, safe=""),
+                dealer_region=quote(dealer_region, safe=""),
+                revision=quote(str(revision_number), safe=""),
+            )
+            plan_body = self._cached_optional_get(
+                ("maintenance", model_code_id, dealer_region, revision_number),
+                base_url=self.sob_base_url,
+                path=plan_path,
+                label=f"maintenance plan {model_code_id}/{dealer_region}/{revision_number}",
+                ttl=SERVICE_CACHE_TTL,
+            )
+            plan = _normalize_maintenance_plan(plan_body)
+            if plan:
+                service["plan"] = plan
+                service["plan_available"] = True
+                service["plan_status"] = "available"
+                plan_available = True
+        if not plan_available:
+            service["plan_available"] = False
+            service["plan_status"] = "unknown"
+        if model_code_id and dealer_code:
+            offers_path = SERVICE_OFFERS_PATH.format(
+                model_code_id=quote(model_code_id, safe=""),
+                dealer_code=quote(dealer_code, safe=""),
+            )
+            offers_body = self._cached_optional_get(
+                ("offers", model_code_id, dealer_code),
+                base_url=self.sob_base_url,
+                path=offers_path,
+                label=f"service offers {model_code_id}/{dealer_code}",
+                ttl=SERVICE_CACHE_TTL,
+            )
+            if isinstance(offers_body, Mapping):
+                raw_offers = offers_body.get("complementaryServices")
+                if isinstance(raw_offers, list):
+                    service["offers"] = [
+                        _normalize_offer(item) for item in raw_offers if isinstance(item, Mapping)
+                    ]
+
+    @staticmethod
+    def _trip_stats_feature_available(config_payload: Mapping[str, Any]) -> bool:
+        carnet = _as_mapping(config_payload.get("carnet"))
+        feature_data = _as_mapping(carnet.get("featureData"))
+        features = feature_data.get("features")
+        if not isinstance(features, list):
+            return False
+        for item in features:
+            if not isinstance(item, Mapping) or item.get("featureCode") != "TripStats":
+                continue
+            capability = str(item.get("capability") or "").strip().upper()
+            subscription = str(item.get("subscription") or "").strip().upper()
+            if capability == "AVAILABLE" and subscription == "AVAILABLE":
+                return True
+        return False
+
+    @staticmethod
+    def _parse_month(value: str | date | datetime | None) -> tuple[int, int] | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value.year, value.month
+        if isinstance(value, date):
+            return value.year, value.month
+        if isinstance(value, str):
+            match = re.fullmatch(r"(\d{4})-(\d{1,2})", value.strip())
+            if match:
+                year = int(match.group(1))
+                month = int(match.group(2))
+                if 1 <= month <= 12:
+                    return year, month
+        raise ValueError(f"invalid month {value!r}; expected YYYY-MM")
+
+    @staticmethod
+    def _month_bounds(
+        now: datetime, month: str | date | datetime | None
+    ) -> tuple[datetime, datetime, str]:
+        brt_now = now.astimezone(BRAZIL_STANDARD_OFFSET)
+        parsed = VwVehicleClient._parse_month(month)
+        explicit = parsed is not None
+        year, month_number = parsed if parsed is not None else (brt_now.year, brt_now.month)
+        start = datetime(year, month_number, 1, tzinfo=BRAZIL_STANDARD_OFFSET)
+        if not explicit or (year, month_number) == (brt_now.year, brt_now.month):
+            end = now.astimezone(UTC)
+        else:
+            if month_number == 12:
+                next_month = datetime(year + 1, 1, 1, tzinfo=BRAZIL_STANDARD_OFFSET)
+            else:
+                next_month = datetime(year, month_number + 1, 1, tzinfo=BRAZIL_STANDARD_OFFSET)
+            end = next_month - timedelta(milliseconds=1)
+        return start, end, f"{year:04d}-{month_number:02d}"
+
+    @staticmethod
+    def _valid_trip_response(body: Any) -> bool:
+        if not isinstance(body, Mapping):
+            return False
+        data = _unwrap_data(body)
+        if not isinstance(data, Mapping) or not data:
+            return False
+        summary = data.get("consolidateTripSummary")
+        details = data.get("tripDetails")
+        return isinstance(summary, Mapping) or isinstance(details, list)
+
+    def _fetch_trip_payload(
+        self,
+        *,
+        vehicle_id: str,
+        vin: str,
+        start_ms: int,
+        end_ms: int,
+    ) -> Mapping[str, Any] | None:
+        params = {"startDate": str(start_ms), "endDate": str(end_ms), "type": "monthly"}
+        encoded_id = quote(vehicle_id, safe="")
+        attempts = (
+            ("summary", TRIP_STATS_SUMMARY_PATH.format(vehicle_id=encoded_id)),
+            ("full", TRIP_STATS_PATH.format(vehicle_id=encoded_id)),
+        )
+        for label, path in attempts:
+            try:
+                body = self._request(
+                    "GET",
+                    path,
+                    params=params,
+                    vin=vin,
+                    retry_get=False,
+                )
+            except Exception as exc:
+                LOGGER.warning("trip stats %s request failed for %s: %s", label, vin, exc)
+                continue
+            if self._valid_trip_response(body):
+                return _unwrap_data(body)
+            LOGGER.warning("trip stats %s response lacked expected data for %s", label, vin)
+        return None
+
+    @staticmethod
+    def _normalize_trip_data(
+        data: Mapping[str, Any],
+        *,
+        month_key: str,
+        start: datetime,
+        end: datetime,
+    ) -> dict[str, Any]:
+        items: list[tuple[float, dict[str, Any]]] = []
+        raw_details = data.get("tripDetails")
+        if isinstance(raw_details, list):
+            for item in raw_details:
+                if not isinstance(item, Mapping):
+                    continue
+                start_dt, trip = _normalize_trip_detail(item)
+                sort_key = start_dt.timestamp() if start_dt is not None else 0.0
+                items.append((sort_key, trip))
+        items.sort(key=lambda pair: pair[0], reverse=True)
+        recent_trips = [trip for _, trip in items[:RECENT_TRIPS_LIMIT]]
+        return {
+            "available": True,
+            "month": month_key,
+            "start": format_timestamp(start),
+            "end": format_timestamp(end),
+            "summary": _map_trip_summary(data.get("consolidateTripSummary")),
+            "last_trip": recent_trips[0] if recent_trips else None,
+            "comparison": _normalize_trip_comparison(data.get("comparison")),
+            "recent_trips": recent_trips,
+        }
+
+    def _resolve_trips(
+        self,
+        config_payload: Mapping[str, Any],
+        vehicle_id: str,
+        vin: str,
+        *,
+        month: str | date | datetime | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        if not bool(getattr(self.config, "enable_trips", True)):
+            return {"available": False}
+        if not self._trip_stats_feature_available(config_payload):
+            return {"available": False}
+        reference = now.astimezone(UTC) if now is not None else self._now()
+        start, end, month_key = self._month_bounds(reference, month)
+        cache_key = ("trips", vehicle_id, month_key)
+        cached = self._trip_cache.get(cache_key)
+        if cached is not None:
+            fetched_at, value = cached
+            age = reference - fetched_at
+            max_age = TRIP_CACHE_TTL if value.get("available") else TRIP_FAILURE_RETRY
+            if timedelta(0) <= age < max_age:
+                return dict(value)
+        if self._user_id is None:
+            found = self._extract_carnet_user_id(config_payload) or self._extract_user_id(
+                config_payload
+            )
+            if found:
+                self._user_id = found
+        start_ms = int(start.timestamp() * 1000)
+        end_ms = int(end.timestamp() * 1000)
+        data = self._fetch_trip_payload(
+            vehicle_id=vehicle_id,
+            vin=vin,
+            start_ms=start_ms,
+            end_ms=end_ms,
+        )
+        if data is None:
+            unavailable: dict[str, Any] = {"available": False}
+            self._trip_cache[cache_key] = (reference, unavailable)
+            return dict(unavailable)
+        normalized = self._normalize_trip_data(
+            data,
+            month_key=month_key,
+            start=start,
+            end=end,
+        )
+        self._trip_cache[cache_key] = (reference, normalized)
+        return dict(normalized)
+
+    def get_trip_stats(
+        self,
+        vin: str,
+        *,
+        month: str | date | datetime | None = None,
+    ) -> dict[str, Any]:
+        """Return normalized monthly trip statistics (sanitized, no locations)."""
+        vin = vin.strip()
+        if not vin:
+            raise ValueError("vin must not be empty")
+        config_payload = self._load_config()
+        vehicle_id = self._resolve_vehicle_id(vin)
+        scoped_config = self._config_for_vin(config_payload, vin)
+        return self._resolve_trips(scoped_config, vehicle_id, vin, month=month)
 
     def _request_optional(self, path: str, *, vin: str, label: str) -> Any:
         try:
@@ -1647,9 +2676,10 @@ class VwVehicleClient(VehicleClient):
         )
         status_data = _unwrap_data(status_body)
 
+        now = self._now()
         canonical: dict[str, Any] = {
             "vin": vin,
-            "captured_at": format_timestamp(self._now()),
+            "captured_at": format_timestamp(now),
         }
         self._map_vehicle_fields(status_data, canonical)
 
@@ -1755,17 +2785,26 @@ class VwVehicleClient(VehicleClient):
         # Embedded service/warranty/recall, vehicle health report and static
         # vehicle/connectivity details from the config payload already fetched.
         service = self._map_service_info(scoped_config, status_data)
+        try:
+            self._enrich_service_info(service, scoped_config)
+        except Exception as exc:  # optional enrichment must never break telemetry
+            LOGGER.warning("optional service enrichment failed for %s: %s", vin, exc)
         if service:
             canonical["service"] = service
         health = self._map_health(scoped_config)
         if health:
             canonical["health"] = health
-        details = self._map_vehicle_details(scoped_config)
+        details = self._map_vehicle_details(scoped_config, now=now)
         if details:
             canonical["vehicle_details"] = details
         recalls = self._map_recalls(scoped_config)
         if recalls:
             canonical["recalls"] = list(recalls)
+        try:
+            canonical["trips"] = self._resolve_trips(scoped_config, vehicle_id, vin, now=now)
+        except Exception as exc:  # optional trip stats must never break telemetry
+            LOGGER.warning("optional trip statistics failed for %s: %s", vin, exc)
+            canonical["trips"] = {"available": False}
 
         info_payload = self._vehicle_payloads.get(key)
         model_text = ""

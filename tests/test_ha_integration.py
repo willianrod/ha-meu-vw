@@ -78,6 +78,8 @@ async def test_mock_entry_setup_entities_and_services(hass):
     button_ids = hass.states.async_entity_ids("button")
     assert any("honk" in entity_id for entity_id in button_ids)
     assert any("start_engine" in entity_id for entity_id in button_ids)
+    zapay_button_id = next(e for e in button_ids if e.endswith("_open_zapay"))
+    assert hass.states.get(zapay_button_id).attributes["url"] == "https://vw.usezapay.com.br/"
 
     # Standard lock entity command -> mock client -> coordinator refresh.
     await hass.services.async_call("lock", "unlock", {"entity_id": lock_id}, blocking=True)
@@ -120,12 +122,26 @@ async def test_mock_entry_setup_entities_and_services(hass):
     new_sensor_keys = (
         "next_service",
         "warranty",
+        "service_plan",
+        "service_dealer",
         "vehicle_health",
         "recalls",
         "vehicle_details",
         "clamp_state",
         "instrument_cluster_time",
         "heading",
+        "ethanol_level",
+        "trip_distance_month",
+        "trip_count_month",
+        "trip_avg_fuel_economy",
+        "trip_avg_speed",
+        "last_trip_distance",
+        "last_trip_fuel_economy",
+        "last_trip_avg_speed",
+        "last_trip_stops",
+        "last_trip_start",
+        "last_trip_end",
+        "zapay",
     )
     for key in new_sensor_keys:
         assert any(key in entity_id for entity_id in sensor_ids), key
@@ -133,6 +149,49 @@ async def test_mock_entry_setup_entities_and_services(hass):
     assert next_service_state.state == "24680"
     assert next_service_state.attributes["next_service_date"] == "2027-06-15"
     assert next_service_state.attributes["warranty_status"] == "HAS_WARRANTY"
+    assert next_service_state.attributes["plan"]["revision"] == 3
+    assert next_service_state.attributes["dealer"]["partner_id"] == "0067"
+    plan_state = hass.states.get(next(e for e in sensor_ids if "service_plan" in e))
+    assert plan_state.state == "Terceira Revisão - 30.000 Km ou 3 ano(s)"
+    assert plan_state.attributes["plan_available"] is True
+    assert len(plan_state.attributes["offers"]) == 2
+    assert plan_state.attributes["seals"]["seal_ok"] is True
+    assert plan_state.attributes["scheduled"]["scheduled"] is False
+    dealer_state = hass.states.get(next(e for e in sensor_ids if "service_dealer" in e))
+    assert dealer_state.state == "Concessionária Exemplo"
+    assert dealer_state.attributes["dealer"]["partner_id"] == "0067"
+    assert dealer_state.attributes["localization"]["city"] == "Cidade Exemplo"
+    recalls_state = hass.states.get(next(e for e in sensor_ids if e.endswith("_recalls")))
+    assert recalls_state.state == "1"
+    assert recalls_state.attributes["recall_count"] == 1
+    assert recalls_state.attributes["has_recall"] is True
+    assert recalls_state.attributes["recall_scheduled"] is False
+    assert recalls_state.attributes["recalls"][0]["campaign_id"] == "RC-2026-001"
+    trip_distance_state = hass.states.get(next(e for e in sensor_ids if "trip_distance_month" in e))
+    assert trip_distance_state.state == "320.5"
+    assert trip_distance_state.attributes["trips"]["summary"]["trip_count"] == 18
+    assert "locations" not in str(trip_distance_state.attributes)
+    assert hass.states.get(next(e for e in sensor_ids if "trip_count_month" in e)).state == "18"
+    assert (
+        hass.states.get(next(e for e in sensor_ids if "trip_avg_fuel_economy" in e)).state == "12.4"
+    )
+    assert hass.states.get(next(e for e in sensor_ids if "trip_avg_speed" in e)).state == "28.5"
+    assert hass.states.get(next(e for e in sensor_ids if "last_trip_distance" in e)).state == "14.2"
+    assert (
+        hass.states.get(next(e for e in sensor_ids if "last_trip_fuel_economy" in e)).state
+        == "13.1"
+    )
+    assert (
+        hass.states.get(next(e for e in sensor_ids if "last_trip_avg_speed" in e)).state == "31.0"
+    )
+    assert hass.states.get(next(e for e in sensor_ids if "last_trip_stops" in e)).state == "2"
+    assert hass.states.get(next(e for e in sensor_ids if "last_trip_start" in e)).state.startswith(
+        "2026-12-21T11:10:00"
+    )
+    assert hass.states.get(next(e for e in sensor_ids if "last_trip_end" in e)).state.startswith(
+        "2026-12-21T11:42:00"
+    )
+    assert hass.states.get(next(e for e in sensor_ids if "ethanol_level" in e)).state == "55.0"
     health_state = hass.states.get(next(e for e in sensor_ids if "vehicle_health" in e))
     assert health_state.state == "ALL_GOOD"
     assert health_state.attributes["priority"] == "D"
@@ -140,6 +199,23 @@ async def test_mock_entry_setup_entities_and_services(hass):
     assert details_state.state == "CH24BY"
     assert details_state.attributes["engine"].startswith("R3 1,0l")
     assert "lockAndUnlockALL" in details_state.attributes["available_privileges"]
+    assert details_state.attributes["telemetry_status_code"] == -1
+    assert details_state.attributes["telemetry_fresh"] is False
+    zapay_state = hass.states.get(next(e for e in sensor_ids if e.endswith("_zapay")))
+    assert zapay_state.state == "available"
+    assert zapay_state.attributes["url"] == "https://vw.usezapay.com.br/"
+    assert zapay_state.attributes["informational_only"] is True
+    with patch(
+        "custom_components.ha_meu_vw.button.persistent_notification.async_create"
+    ) as create_notification:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": zapay_button_id}, blocking=True
+        )
+        await hass.async_block_till_done()
+    assert create_notification.call_count == 1
+    assert "https://vw.usezapay.com.br/" in create_notification.call_args.args[1]
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    assert coordinator.enable_trips is True
     binary_ids = hass.states.async_entity_ids("binary_sensor")
     assert any("front_left" in e and "lock" in e for e in binary_ids)
     assert any("parking" in e for e in binary_ids)
@@ -316,6 +392,7 @@ async def test_options_flow_updates_and_reloads(hass):
             "vins": [],
             "spin": "9999",
             "enable_commands": False,
+            "enable_trips": False,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -324,7 +401,10 @@ async def test_options_flow_updates_and_reloads(hass):
     assert entry.options["vins"] == []
     assert entry.options["spin"] == "9999"
     assert entry.options["enable_commands"] is False
+    assert entry.options["enable_trips"] is False
     assert entry.state is ConfigEntryState.LOADED
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    assert coordinator.enable_trips is False
 
     # Commands are disabled after the options reload.
     with pytest.raises(HomeAssistantError):

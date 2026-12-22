@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -18,7 +19,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .const import DOMAIN
 from .coordinator import MeuVwCoordinator
 from .entity import MeuVwEntity
-from .vwlib.models import VehicleState
+from .vwlib.models import StateValidationError, VehicleState, parse_timestamp
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,81 @@ class SensorDescription:
     feature: str | None = None
     default_enabled: bool = True
     only_if_electrified: bool = False
+
+
+def _service_plan_description(state: VehicleState) -> str | None:
+    plan = state.service.get("plan")
+    if not isinstance(plan, Mapping):
+        return None
+    description = plan.get("description")
+    if isinstance(description, str) and description.strip():
+        return description.strip()
+    return None
+
+
+def _service_dealer_name(state: VehicleState) -> str | None:
+    dealer = state.service.get("dealer")
+    if not isinstance(dealer, Mapping):
+        return None
+    for key in ("name", "full_name"):
+        value = dealer.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _trip_mapping(state: VehicleState, key: str) -> Mapping[str, Any]:
+    trips = state.trips
+    if not isinstance(trips, Mapping):
+        return {}
+    value = trips.get(key)
+    return value if isinstance(value, Mapping) else {}
+
+
+def _trip_summary_value(state: VehicleState, key: str) -> Any:
+    return _trip_mapping(state, "summary").get(key)
+
+
+def _trip_last_value(state: VehicleState, key: str) -> Any:
+    return _trip_mapping(state, "last_trip").get(key)
+
+
+def _trip_last_timestamp(state: VehicleState, key: str) -> datetime | None:
+    value = _trip_last_value(state, key)
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return parse_timestamp(value)
+        except StateValidationError:
+            return None
+    return None
+
+
+def _attr_plan(state: VehicleState) -> str | None:
+    return _service_plan_description(state)
+
+
+def _attr_dealer(state: VehicleState) -> str | None:
+    return _service_dealer_name(state)
+
+
+def _attr_trip(state: VehicleState, key: str) -> Any:
+    return _trip_summary_value(state, key)
+
+
+def _attr_last_trip(state: VehicleState, key: str) -> Any:
+    return _trip_last_value(state, key)
+
+
+def _attr_last_trip_ts(state: VehicleState, key: str) -> datetime | None:
+    return _trip_last_timestamp(state, key)
+
+
+def _zapay_value(state: VehicleState) -> str | None:
+    if state.vehicle_details.get("zapay_available") is True:
+        return "available"
+    return None
 
 
 SENSOR_DESCRIPTIONS: tuple[SensorDescription, ...] = (
@@ -63,6 +139,15 @@ SENSOR_DESCRIPTIONS: tuple[SensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         unit="%",
         icon="mdi:gas-station",
+        precision=0,
+        feature="fuel",
+    ),
+    SensorDescription(
+        key="ethanol_level",
+        field="ethanol_level_percent",
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="%",
+        icon="mdi:leaf",
         precision=0,
         feature="fuel",
     ),
@@ -160,12 +245,118 @@ SENSOR_DESCRIPTIONS: tuple[SensorDescription, ...] = (
         value_fn=lambda state: len(state.recalls),
     ),
     SensorDescription(
+        key="service_plan",
+        field=None,
+        icon="mdi:clipboard-text-outline",
+        value_fn=_attr_plan,
+    ),
+    SensorDescription(
+        key="service_dealer",
+        field=None,
+        icon="mdi:storefront-outline",
+        value_fn=_attr_dealer,
+    ),
+    SensorDescription(
+        key="trip_distance_month",
+        field=None,
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km",
+        icon="mdi:road-variant",
+        precision=1,
+        value_fn=lambda state: _attr_trip(state, "distance_km"),
+    ),
+    SensorDescription(
+        key="trip_count_month",
+        field=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:counter",
+        value_fn=lambda state: _attr_trip(state, "trip_count"),
+    ),
+    SensorDescription(
+        key="trip_avg_fuel_economy",
+        field=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km/L",
+        icon="mdi:fuel",
+        precision=1,
+        feature="fuel",
+        value_fn=lambda state: _attr_trip(state, "avg_fuel_economy_kmpl"),
+    ),
+    SensorDescription(
+        key="trip_avg_speed",
+        field=None,
+        device_class=SensorDeviceClass.SPEED,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km/h",
+        icon="mdi:speedometer",
+        precision=1,
+        value_fn=lambda state: _attr_trip(state, "avg_speed_kmh"),
+    ),
+    SensorDescription(
+        key="last_trip_distance",
+        field=None,
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km",
+        icon="mdi:car-arrow",
+        precision=1,
+        value_fn=lambda state: _attr_last_trip(state, "distance_km"),
+    ),
+    SensorDescription(
+        key="last_trip_fuel_economy",
+        field=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km/L",
+        icon="mdi:fuel",
+        precision=1,
+        feature="fuel",
+        value_fn=lambda state: _attr_last_trip(state, "fuel_economy_kmpl"),
+    ),
+    SensorDescription(
+        key="last_trip_avg_speed",
+        field=None,
+        device_class=SensorDeviceClass.SPEED,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit="km/h",
+        icon="mdi:speedometer",
+        precision=1,
+        value_fn=lambda state: _attr_last_trip(state, "avg_speed_kmh"),
+    ),
+    SensorDescription(
+        key="last_trip_stops",
+        field=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:map-marker-path",
+        value_fn=lambda state: _attr_last_trip(state, "stops"),
+    ),
+    SensorDescription(
+        key="last_trip_start",
+        field=None,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-start",
+        value_fn=lambda state: _attr_last_trip_ts(state, "start"),
+    ),
+    SensorDescription(
+        key="last_trip_end",
+        field=None,
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-end",
+        value_fn=lambda state: _attr_last_trip_ts(state, "end"),
+    ),
+    SensorDescription(
         key="vehicle_details",
         field=None,
         icon="mdi:car-info",
         value_fn=lambda state: (
             state.vehicle_details.get("model_code") or state.vehicle_details.get("model_year")
         ),
+    ),
+    SensorDescription(
+        key="zapay",
+        field=None,
+        icon="mdi:receipt-text-outline",
+        value_fn=_zapay_value,
     ),
     SensorDescription(
         key="clamp_state",
@@ -227,12 +418,46 @@ class MeuVwSensor(MeuVwEntity, SensorEntity):
             attrs["warnings"] = list(state.warnings)
         elif key in ("next_service", "warranty"):
             attrs.update(state.service)
+        elif key == "service_plan":
+            attrs.update(state.service)
+            attrs.setdefault("plan", {})
+            attrs.setdefault("offers", [])
+            attrs.setdefault("dealer", {})
+            attrs.setdefault("seals", {})
+            attrs.setdefault("scheduled", {"scheduled": False})
+            attrs.setdefault("recalls", [])
+            attrs.setdefault("recall_count", 0)
+            attrs.setdefault("has_recall", False)
+            attrs.setdefault("recall_scheduled", False)
+        elif key == "service_dealer":
+            dealer = state.service.get("dealer")
+            if isinstance(dealer, Mapping):
+                dealer_attrs = dict(dealer)
+                attrs["dealer"] = dealer_attrs
+                attrs.update(dealer_attrs)
+            else:
+                attrs.setdefault("dealer", {})
+        elif key == "trip_distance_month":
+            attrs["trips"] = dict(state.trips)
         elif key == "vehicle_health":
             attrs.update(state.health)
         elif key == "vehicle_details":
             attrs.update(state.vehicle_details)
+        elif key == "zapay":
+            attrs["available"] = state.vehicle_details.get("zapay_available") is True
+            attrs["informational_only"] = True
+            attrs["note"] = (
+                "Link only: Meu VW opens the Zapay website for vehicle-debt lookup; "
+                "no automatic debt polling."
+            )
+            url = state.vehicle_details.get("zapay_url")
+            if isinstance(url, str) and url:
+                attrs["url"] = url
         elif key == "recalls":
             attrs["recalls"] = [dict(item) for item in state.recalls]
+            attrs["recall_count"] = len(state.recalls)
+            attrs["has_recall"] = bool(state.recalls)
+            attrs["recall_scheduled"] = bool(state.service.get("recall_scheduled", False))
         return attrs
 
 

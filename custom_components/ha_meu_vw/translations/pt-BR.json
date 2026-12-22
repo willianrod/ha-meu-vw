@@ -116,13 +116,15 @@
           "poll_interval": "Intervalo de atualização (segundos)",
           "spin": "SPIN (partida/parada remota do motor)",
           "enable_commands": "Habilitar comandos remotos",
-          "vins": "Veículos a importar (deixe vazio para todos os veículos da conta)"
+          "vins": "Veículos a importar (deixe vazio para todos os veículos da conta)",
+          "enable_trips": "Habilitar estatísticas de viagens (mensal)"
         },
         "data_description": {
           "poll_interval": "Segundos entre consultas à API (60-3600). Consultas mais frequentes que 5 minutos podem atingir limites do VW.",
           "spin": "PIN de segurança opcional usado pelo motor. Fica salvo na entrada e é omitido nos diagnósticos.",
           "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis.",
-          "vins": "Selecione um ou mais veículos após a descoberta; deixe vazio para importar todos os veículos da conta."
+          "vins": "Selecione um ou mais veículos após a descoberta; deixe vazio para importar todos os veículos da conta.",
+          "enable_trips": "Busca estatísticas mensais de viagens do endpoint Carnet (cache de 1 hora; apenas GETs; coordenadas GPS são removidas). Desative para não fazer requisições de viagens."
         }
       }
     }
@@ -182,6 +184,48 @@
       },
       "heading": {
         "name": "Direção"
+      },
+      "ethanol_level": {
+        "name": "Nível de etanol"
+      },
+      "service_plan": {
+        "name": "Plano de revisão"
+      },
+      "service_dealer": {
+        "name": "Concessionária de serviço"
+      },
+      "trip_distance_month": {
+        "name": "Distância mensal de viagens"
+      },
+      "trip_count_month": {
+        "name": "Viagens no mês"
+      },
+      "trip_avg_fuel_economy": {
+        "name": "Consumo médio das viagens"
+      },
+      "trip_avg_speed": {
+        "name": "Velocidade média das viagens"
+      },
+      "last_trip_distance": {
+        "name": "Distância da última viagem"
+      },
+      "last_trip_fuel_economy": {
+        "name": "Consumo da última viagem"
+      },
+      "last_trip_avg_speed": {
+        "name": "Velocidade média da última viagem"
+      },
+      "last_trip_stops": {
+        "name": "Paradas da última viagem"
+      },
+      "last_trip_start": {
+        "name": "Início da última viagem"
+      },
+      "last_trip_end": {
+        "name": "Fim da última viagem"
+      },
+      "zapay": {
+        "name": "Zapay"
       }
     },
     "binary_sensor": {
@@ -231,6 +275,9 @@
       },
       "engine_stop": {
         "name": "Desligar motor"
+      },
+      "open_zapay": {
+        "name": "Abrir Zapay"
       }
     }
   },

@@ -1,0 +1,30 @@
+{
+  "complementaryServices": [
+    {
+      "offerProviderId": "SYNTHETIC-OFFER-001",
+      "offer": "Alinhamento e balanceamento",
+      "value": 0.0,
+      "promotionalValue": null,
+      "promotionalEnd": "2023-09-30T00:00:00",
+      "author": "Concessionária Exemplo",
+      "allCar": false,
+      "isBigCar": false,
+      "specialOffer": false,
+      "freeOffer": false
+    },
+    {
+      "offerProviderId": "SYNTHETIC-OFFER-002",
+      "offer": "Lavagem simples",
+      "value": 49.9,
+      "promotionalValue": 39.9,
+      "promotionalEnd": "2027-01-31T00:00:00",
+      "author": "Concessionária Exemplo",
+      "allCar": true,
+      "isBigCar": false,
+      "specialOffer": true,
+      "freeOffer": false
+    }
+  ],
+  "dealerCode": 67,
+  "modelCodeId": 157590
+}

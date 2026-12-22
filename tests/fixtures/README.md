@@ -11,7 +11,14 @@ vehicle, broker or browser session.
   account pages).
 - `vehicle_models/` — combined capture envelopes for distinct model shapes
   (see `vehicle_models/README.md`); EV fields are marked speculative.
-- `sample_telemetry.json` — canonical mock telemetry payload.
+- `sample_telemetry.json` — canonical mock telemetry payload (includes
+  synthetic service plan/dealer/recalls/trips; no real dealer contact data).
+- `sob_maintenance_detailed.json`, `sob_service_offers.json`,
+  `dealer_by_code.json` — synthetic SOB/dealer response shapes based on the
+  research report (fictional dealer, placeholder contact/address).
+- `tripstats_summary.json`, `tripstats_full.json` — synthetic monthly trip
+  statistics (summary + full fallback) with fake locations that tests verify
+  are stripped before normalization.
 
 Never replace these with real account data, tokens, cookies, VINs or APK
 dumps; keep raw research artifacts outside the repository.

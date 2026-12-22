@@ -19,6 +19,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_CLIENT_SECRET,
     CONF_ENABLE_COMMANDS,
+    CONF_ENABLE_TRIPS,
     CONF_MOCK,
     CONF_PASSWORD,
     CONF_POLL_INTERVAL,
@@ -1249,6 +1250,7 @@ class MeuVwOptionsFlow(OptionsFlow):
                 CONF_VINS: vins,
                 CONF_SPIN: str(user_input.get(CONF_SPIN) or "").strip(),
                 CONF_ENABLE_COMMANDS: bool(user_input.get(CONF_ENABLE_COMMANDS, True)),
+                CONF_ENABLE_TRIPS: bool(user_input.get(CONF_ENABLE_TRIPS, True)),
             }
             return self.async_create_entry(title="", data=options)
 
@@ -1287,6 +1289,15 @@ class MeuVwOptionsFlow(OptionsFlow):
                 default=entry.options.get(
                     CONF_ENABLE_COMMANDS,
                     entry.data.get(CONF_ENABLE_COMMANDS, True),
+                ),
+            )
+        ] = selector.BooleanSelector()
+        schema_fields[
+            vol.Required(
+                CONF_ENABLE_TRIPS,
+                default=entry.options.get(
+                    CONF_ENABLE_TRIPS,
+                    entry.data.get(CONF_ENABLE_TRIPS, True),
                 ),
             )
         ] = selector.BooleanSelector()

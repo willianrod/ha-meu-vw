@@ -368,6 +368,7 @@ def _check_range(
 _OPTIONAL_NUMBERS: tuple[tuple[str, float | None, float | None], ...] = (
     ("odometer_km", 0.0, None),
     ("fuel_level_percent", 0.0, 100.0),
+    ("ethanol_level_percent", 0.0, 100.0),
     ("fuel_consumption_kmpl", 0.0, None),
     ("battery_voltage", 0.0, None),
     ("battery_level_percent", 0.0, 100.0),
@@ -419,6 +420,7 @@ class VehicleState:
     captured_at: datetime
     odometer_km: float | None = None
     fuel_level_percent: float | None = None
+    ethanol_level_percent: float | None = None
     fuel_consumption_kmpl: float | None = None
     battery_voltage: float | None = None
     battery_level_percent: float | None = None
@@ -450,6 +452,7 @@ class VehicleState:
     service: Mapping[str, Any] = field(default_factory=dict)
     health: Mapping[str, Any] = field(default_factory=dict)
     vehicle_details: Mapping[str, Any] = field(default_factory=dict)
+    trips: Mapping[str, Any] = field(default_factory=dict)
     recalls: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
@@ -486,7 +489,7 @@ class VehicleState:
             for key, item in mapping.items():
                 if not isinstance(key, str) or not isinstance(item, bool):
                     raise StateValidationError(f"{name}.{key}: expected boolean")
-        for name in ("service", "health", "vehicle_details"):
+        for name in ("service", "health", "vehicle_details", "trips"):
             if not isinstance(getattr(self, name), Mapping):
                 raise StateValidationError(f"{name}: expected object")
         if not isinstance(self.recalls, tuple) or any(
@@ -538,6 +541,7 @@ class VehicleState:
             "service": _optional_mapping(data.get("service"), "service"),
             "health": _optional_mapping(data.get("health"), "health"),
             "vehicle_details": _optional_mapping(data.get("vehicle_details"), "vehicle_details"),
+            "trips": _optional_mapping(data.get("trips"), "trips"),
             "recalls": _mappings_tuple(data.get("recalls"), "recalls"),
         }
         for name, _low, _high in _OPTIONAL_NUMBERS:
@@ -565,6 +569,7 @@ class VehicleState:
             "captured_at": format_timestamp(self.captured_at),
             "odometer_km": self.odometer_km,
             "fuel_level_percent": self.fuel_level_percent,
+            "ethanol_level_percent": self.ethanol_level_percent,
             "fuel_consumption_kmpl": self.fuel_consumption_kmpl,
             "battery_voltage": self.battery_voltage,
             "battery_level_percent": self.battery_level_percent,
@@ -605,6 +610,7 @@ class VehicleState:
             "service": dict(self.service),
             "health": dict(self.health),
             "vehicle_details": dict(self.vehicle_details),
+            "trips": dict(self.trips),
             "recalls": [dict(item) for item in self.recalls],
         }
         return result

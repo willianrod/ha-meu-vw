@@ -18,5 +18,6 @@ class ClientConfig:
     session_token: str = field(default="", repr=False)
     client_secret: str = field(default="", repr=False)
     spin: str = field(default="", repr=False)
+    enable_trips: bool = True
     timeout: float = 30.0
     data_dir: str | Path | None = field(default=None, repr=False)

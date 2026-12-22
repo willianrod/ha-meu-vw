@@ -1,0 +1,45 @@
+{
+  "data": {
+    "vehicleId": "trip-vehicle-synthetic",
+    "startDate": "1796094000000",
+    "endDate": "1797957669845",
+    "tripWiseEnrolled": false,
+    "tripStatsEnrolled": true,
+    "consolidateTripSummary": {
+      "avgFuelEconomy": 8.4,
+      "avgSpeed": 19.06,
+      "totalTrips": 1,
+      "unitOfMeasure": {
+        "distance": "kms",
+        "fuel": "Litres",
+        "speed": "kmph"
+      },
+      "totalDistanceDriven": 5.0
+    },
+    "tripDetails": [
+      {
+        "date": "1796122895564",
+        "tripId": "trip-1",
+        "startTime": "1796122474000",
+        "endTime": "1796123538005",
+        "tripStopCount": 2,
+        "tripSummary": {
+          "fuelEconomy": 10.1,
+          "unitOfMeasure": {
+            "distance": "kms",
+            "fuel": "Litres",
+            "speed": "kmph"
+          },
+          "avgSpeed": 28.5,
+          "distanceDriven": 5.0,
+          "locations": [
+            {
+              "latitude": 1.2345,
+              "longitude": 2.3456
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

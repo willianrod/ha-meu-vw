@@ -1,0 +1,97 @@
+{
+  "data": {
+    "vehicleId": "trip-vehicle-synthetic",
+    "startDate": "1796094000000",
+    "endDate": "1797957669845",
+    "tripWiseEnrolled": false,
+    "tripStatsEnrolled": true,
+    "consolidateTripSummary": {
+      "avgFuelEconomy": 8.4,
+      "avgSpeed": 19.06,
+      "totalTrips": 3,
+      "unitOfMeasure": {
+        "distance": "kms",
+        "fuel": "Litres",
+        "speed": "kmph"
+      },
+      "totalDistanceDriven": 31.0
+    },
+    "tripDetails": [
+      {
+        "date": "1796122895564",
+        "tripId": "trip-1",
+        "startTime": "1796122474000",
+        "endTime": "1796123538005",
+        "tripStopCount": 1,
+        "tripSummary": {
+          "fuelEconomy": 7.52,
+          "unitOfMeasure": {
+            "distance": "kms",
+            "fuel": "Litres",
+            "speed": "kmph"
+          },
+          "avgSpeed": 19,
+          "distanceDriven": 3.0,
+          "locations": [
+            {
+              "latitude": 1.2345,
+              "longitude": 2.3456
+            }
+          ]
+        }
+      },
+      {
+        "date": "1796136043572",
+        "tripId": "trip-2",
+        "startTime": "1796135652000",
+        "endTime": "1796150910739",
+        "tripStopCount": 4,
+        "tripSummary": {
+          "fuelEconomy": 9.26,
+          "unitOfMeasure": {
+            "distance": "kms",
+            "fuel": "Litres",
+            "speed": "kmph"
+          },
+          "avgSpeed": 23,
+          "distanceDriven": 26.0,
+          "locations": [
+            {
+              "latitude": 1.2345,
+              "longitude": 2.3456
+            },
+            {
+              "latitude": 1.2346,
+              "longitude": 2.3457
+            }
+          ]
+        }
+      },
+      {
+        "date": "1796159827364",
+        "tripId": "trip-3",
+        "startTime": "1796159376000",
+        "endTime": "1796173572138",
+        "tripStopCount": 1,
+        "tripSummary": {
+          "fuelEconomy": 8.2,
+          "unitOfMeasure": {
+            "distance": "kms",
+            "fuel": "Litres",
+            "speed": "kmph"
+          },
+          "avgSpeed": 22,
+          "distanceDriven": 2.0
+        }
+      }
+    ],
+    "comparison": {
+      "avgFuelEconomyVariationPercent": 12.69,
+      "avgSpeedVariationPercent": 17.24,
+      "totalDistanceVariationPercent": 69.67,
+      "saving": true,
+      "previousPeriodStart": 1793491200000,
+      "previousPeriodEnd": 1795365809360
+    }
+  }
+}

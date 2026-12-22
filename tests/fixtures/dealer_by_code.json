@@ -1,0 +1,69 @@
+[
+  {
+    "partnerID": "0067",
+    "name": "Concessionária Exemplo",
+    "fullName": "Concessionária Exemplo Ltda.",
+    "documentCode": "00000000000000",
+    "taxiCenter": false,
+    "isIntegrated": true,
+    "fleetCenter": false,
+    "areaCode": "00",
+    "establishmentType": "Matriz",
+    "economicGroup": "Grupo Exemplo",
+    "economicGroupCode": "000",
+    "economicGroupRegion": "3",
+    "electricSales": false,
+    "services": {
+      "hasFastAttendance": 1,
+      "hasExtendedHours": 0,
+      "hasServiceDrive": 1,
+      "hasOnDuty": 1,
+      "isAvailableOnSaturday": 1,
+      "hasFastService": 1,
+      "hasMechanicalAssistance": 1,
+      "hasPremiumAttendance": 0,
+      "hasElectricAttendance": 0,
+      "hasNightService": 0,
+      "hasSelfServiceAttendance": 0
+    },
+    "localization": {
+      "state": "PR",
+      "city": "Cidade Exemplo",
+      "cityId": 7691,
+      "street": "Rua Exemplo 100",
+      "district": "Bairro Exemplo",
+      "country": "BR",
+      "zipCode": "00000-000",
+      "latitude": "-23.0000000",
+      "longitude": "-51.0000000",
+      "region": 3,
+      "satellite": 0
+    },
+    "contact": {
+      "codePhone": "44",
+      "fax": "",
+      "email": "servico@example.test",
+      "serviceEmail": "",
+      "url": "https://example.test",
+      "urlFacebook": "",
+      "phone": "(00) 0000-0000",
+      "urlService": "",
+      "contactSacAfterSales": [
+        "0800 000 0000"
+      ]
+    },
+    "openingHours": {
+      "openingMondayToFriday": "08:00",
+      "closingMondayToFriday": "18:00",
+      "openingSaturday": "08:00",
+      "closingSaturday": "12:00",
+      "openingSunday": "",
+      "closingSunday": "",
+      "openingHoliday": "",
+      "closingHoliday": "",
+      "opensSaturdays": 1,
+      "openSundays": 0,
+      "opensHolidays": 0
+    }
+  }
+]

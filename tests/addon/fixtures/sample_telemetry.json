@@ -3,6 +3,7 @@
   "captured_at": "2026-12-21T12:00:00Z",
   "odometer_km": 12345.6,
   "fuel_level_percent": 62.0,
+  "ethanol_level_percent": 55.0,
   "fuel_consumption_kmpl": 13.2,
   "battery_voltage": 12.6,
   "doors_locked": true,
@@ -64,7 +65,156 @@
         "revalidated": false,
         "expired": false
       }
-    ]
+    ],
+    "next_service": {
+      "km": 24680,
+      "date": "2027-06-15",
+      "title": "Revisão programada",
+      "revision_type": "REVISION_NORMAL"
+    },
+    "seals": {
+      "has_warranty_seal": true,
+      "has_certificate_service": true,
+      "vehicle_before_2020": false,
+      "has_automatic_revisions": true,
+      "warranty_status": "HAS_WARRANTY",
+      "warranty_type": "STANDARD",
+      "warranty_months": 36,
+      "extended_warranty_months": 0,
+      "warranty_until": "15-06-2028",
+      "has_warranty": true,
+      "seal_ok": true,
+      "certificate_ok": true,
+      "revalidate_status": "NOT_APPLICABLE",
+      "revalidate": {
+        "status": "NOT_APPLICABLE"
+      },
+      "revision_plan": {
+        "revisions": "Nivus",
+        "revision_count": 3
+      }
+    },
+    "seal_ok": true,
+    "certificate_ok": true,
+    "revalidate_status": "NOT_APPLICABLE",
+    "plan": {
+      "description": "Terceira Revisão - 30.000 Km ou 3 ano(s)",
+      "revision": 3,
+      "old_plan": false,
+      "series_review": true,
+      "duration": "01:00:00",
+      "price": 904.08,
+      "discount": 0.0,
+      "discount_price": 0.0,
+      "complementary_items": [
+        {
+          "id": 1922862,
+          "price": 0.0,
+          "total_price": 86.0,
+          "kit_price": 86.0,
+          "region_price": 115.72,
+          "description": "FILTRO DE POEIRA E PÓLEN",
+          "time": 1.0,
+          "quantity": 1.0,
+          "tip": "Filtra o ar da cabine.",
+          "image": "https://vwcdn.volkswagen.com.br/Servicebook/filtrodearcondicionado.png",
+          "service_time": "00:06:00",
+          "periodicity": "A cada 30000 km ou 1 ano(s)"
+        }
+      ],
+      "replaced_items": [
+        {
+          "id": 1135441,
+          "item": "ÓLEO DE MOTOR SINTÉTICO",
+          "quantity": 4.0,
+          "tip": "Lubrifica o motor.",
+          "unit": "litros",
+          "image": "https://vwcdn.volkswagen.com.br/Servicebook/oleosintetico.png"
+        }
+      ],
+      "checked_items": [
+        {
+          "id": 3124492,
+          "item": "Bateria",
+          "tip": "Verificar bateria e alternador."
+        }
+      ]
+    },
+    "plan_available": true,
+    "plan_status": "available",
+    "offers": [
+      {
+        "provider_id": "OFFER-001",
+        "name": "Alinhamento e balanceamento",
+        "value": 0.0,
+        "author": "Concessionária Exemplo",
+        "all_car": false,
+        "is_big_car": false,
+        "special_offer": false,
+        "free_offer": false
+      },
+      {
+        "provider_id": "OFFER-002",
+        "name": "Lavagem simples",
+        "value": 0.0,
+        "author": "Concessionária Exemplo",
+        "all_car": false,
+        "is_big_car": false,
+        "special_offer": false,
+        "free_offer": false
+      }
+    ],
+    "dealer": {
+      "partner_id": "0067",
+      "name": "Concessionária Exemplo",
+      "full_name": "Concessionária Exemplo Ltda.",
+      "is_integrated": true,
+      "has_dealer": true,
+      "establishment_type": "Matriz",
+      "contact": {
+        "phone": "(00) 0000-0000",
+        "email": "servico@example.test",
+        "url": "https://example.test"
+      },
+      "services": {
+        "has_fast_attendance": true,
+        "has_service_drive": true,
+        "has_fast_service": true,
+        "has_mechanical_assistance": true,
+        "is_available_on_saturday": true,
+        "has_electric_attendance": false,
+        "has_premium_attendance": false,
+        "has_night_service": false
+      },
+      "localization": {
+        "city": "Cidade Exemplo",
+        "state": "PR",
+        "country": "BR",
+        "region": 3
+      },
+      "opening_hours": {
+        "opening_monday_to_friday": "08:00",
+        "closing_monday_to_friday": "18:00",
+        "opens_saturdays": false,
+        "opens_sundays": false,
+        "opens_holidays": false
+      }
+    },
+    "scheduled": {
+      "scheduled": false,
+      "service_types": []
+    },
+    "recall_scheduled": false,
+    "recalls": [
+      {
+        "campaign_id": "RC-2026-001",
+        "description": "Campanha de exemplo",
+        "details": "Verificação sintética",
+        "show_customer": true
+      }
+    ],
+    "recall_count": 1,
+    "has_recall": true
   },
   "health": {
     "status": "ALL_GOOD",
@@ -117,7 +267,64 @@
       "vehicleHealthALL",
       "vehicleStatusALL"
     ],
-    "trip_stats_available": true
+    "trip_stats_available": true,
+    "telemetry_status_code": -1,
+    "telemetry_fresh": false,
+    "zapay_available": true,
+    "zapay_url": "https://vw.usezapay.com.br/"
   },
-  "recalls": []
+  "recalls": [
+    {
+      "campaign_id": "RC-2026-001",
+      "description": "Campanha de exemplo",
+      "details": "Verificação sintética",
+      "show_customer": true
+    }
+  ],
+  "trips": {
+    "available": true,
+    "month": "2026-12",
+    "start": "2026-12-01T03:00:00Z",
+    "end": "2026-12-21T12:00:00Z",
+    "summary": {
+      "distance_km": 320.5,
+      "trip_count": 18,
+      "avg_fuel_economy_kmpl": 12.4,
+      "avg_speed_kmh": 28.5
+    },
+    "last_trip": {
+      "start": "2026-12-21T11:10:00Z",
+      "end": "2026-12-21T11:42:00Z",
+      "distance_km": 14.2,
+      "fuel_economy_kmpl": 13.1,
+      "avg_speed_kmh": 31.0,
+      "stops": 2
+    },
+    "comparison": {
+      "avg_fuel_economy_variation_percent": 5.2,
+      "avg_speed_variation_percent": -2.1,
+      "total_distance_variation_percent": 12.0,
+      "saving": true,
+      "previous_period_start": "2026-11-01T03:00:00Z",
+      "previous_period_end": "2026-12-01T02:59:59.999Z"
+    },
+    "recent_trips": [
+      {
+        "start": "2026-12-21T11:10:00Z",
+        "end": "2026-12-21T11:42:00Z",
+        "distance_km": 14.2,
+        "fuel_economy_kmpl": 13.1,
+        "avg_speed_kmh": 31.0,
+        "stops": 2
+      },
+      {
+        "start": "2026-12-20T09:00:00Z",
+        "end": "2026-12-20T09:25:00Z",
+        "distance_km": 8.4,
+        "fuel_economy_kmpl": 11.8,
+        "avg_speed_kmh": 20.2,
+        "stops": 1
+      }
+    ]
+  }
 }

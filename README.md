@@ -34,8 +34,11 @@ Supervisor add-on and FAQ.
   browser sign-in/refresh-token fallbacks, reauthentication, and offline
   **mock mode**.
 - **Entities**: odometer, 12 V battery, fuel, warnings, openings/lock/online,
-  GPS tracker, plus tolerant (unverified) EV/charging entity mappings when a
-  vehicle reports them.
+  GPS tracker, service plan/offers/dealer/warranty seals, recalls, monthly trip
+  statistics, and a link-only Zapay entry when the account enables that module,
+  plus tolerant (unverified) EV/charging entity mappings when a vehicle reports
+  them. See [`docs/TRIPS-AND-SERVICE.md`](docs/TRIPS-AND-SERVICE.md) and
+  [`docs/ZAPAY.md`](docs/ZAPAY.md).
 - **Remote commands**: lock/unlock, honk/flash, engine start/stop (subject to
   vehicle privileges and live SPIN/pairing acceptance — see limitations).
 - **Services**, **options flow**, **diagnostics** (credentials, tokens, SPIN
@@ -144,6 +147,7 @@ Options flow (**Configure**):
 | `poll_interval` | `300` | Seconds between polls (allowed range 60–3600; keep ≥ 300 to avoid rate limits). |
 | `vins` | `[]` (all) | Multi-select list of discovered vehicles to import; leave empty to import every vehicle in the account. Legacy single-`vin` filters remain supported. |
 | `enable_commands` | `true` | Enable/disable command entities and service calls. |
+| `enable_trips` | `true` | Fetch monthly trip statistics from the read-only Carnet `remotetripstats` endpoint (cached hourly; GPS location arrays are stripped). Set to `false` to skip all trip-statistics requests. |
 | `spin` | `""` | Optional SPIN/security PIN used for validation/SPIN header and remote engine start/stop. Stored in the config entry; redacted in diagnostics. |
 
 The app-embedded OAuth client ID and client secret are public app constants
@@ -160,12 +164,12 @@ than fake zeros.
 
 | Platform | Entities |
 |---|---|
-| `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Live-verified extras (2026-12-22): next service (km; attributes: date, title, service history, last/first service odometer, warranty status/until/months), warranty, vehicle health report (`ALL_GOOD` etc.; attributes: priority, checked_at, categories, maintenance events), recalls (count + list), vehicle details (model code + engine/fuel/transmission/drive/manufacturer/production/platform/OCU/connectivity/available-privileges attributes), clamp state, instrument cluster time, heading. Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
+| `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), ethanol level (%, flex-fuel when reported), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Live-verified extras (2026-12-22): next service (km; enriched attributes include plan, offers, dealer, warranty seals/flags, scheduled booking, recalls and service history), warranty, service plan (state = next revision description; attributes: `plan`, `offers`, `dealer`, `seals`, `scheduled`, recalls, `next_service`), service dealer (state = dealer name; attributes: dealer details), vehicle health report (`ALL_GOOD` etc.; attributes: priority, checked_at, categories, maintenance events), recalls (count; attributes: normalized `recalls`, `recall_count`, `has_recall`, `recall_scheduled`), vehicle details (model code + engine/fuel/transmission/drive/manufacturer/production/platform/OCU/connectivity/available-privileges + `telemetry_status`/`telemetry_status_code`/`telemetry_fresh`/`telemetry_last_update` attributes), clamp state, instrument cluster time, heading. Trip statistics (monthly): `trip_distance_month` (km; attributes include sanitized `trips` dict: summary/comparison/last_trip/recent_trips), `trip_count_month`, `trip_avg_fuel_economy` (km/L), `trip_avg_speed` (km/h), `last_trip_distance`, `last_trip_fuel_economy`, `last_trip_avg_speed`, `last_trip_stops`, `last_trip_start`, `last_trip_end`; all stay unknown when unavailable and never store GPS locations. Zapay (link-only): state `available` when the account `modules` includes `zapay`, attributes `url`, `informational_only`, `note` — no debt polling (see [docs/ZAPAY.md](docs/ZAPAY.md)). Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
 | `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), per-door lock entities (from `doorLockStatus`; on = locked), per-light entities (from `lightStatus`, e.g. parking lights), online (attributes: `last_checked`, `status_code`). If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
 | `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`, with `door_locks` and `clamp_state` attributes. |
 | `device_tracker` | GPS location from status/latest-location data, with `location_timestamp`, `heading` and `location_source` attributes when available. |
 | `image` | Vehicle status image: the same layered top-down car used by the official app, rendering open doors (swung-out red door), open windows (red window highlight), open trunk, open bonnet and model-specific body; attributes include `doors_locked`, `doors_open`, `windows_open`, `door_locks`, `open_doors`, `open_windows`, `trunk_open`, `hood_open`, `any_open`, `image_model`. See [docs/VEHICLE-IMAGE.md](docs/VEHICLE-IMAGE.md). |
-| `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). |
+| `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). Open Zapay — shown when the account enables the `zapay` module; pressing it creates a persistent notification with the `https://vw.usezapay.com.br/` link (no network call). |
 
 Fuel entities are skipped for detected BEVs; fuel/EV capability flags
 (`fuel`, `electric`, `charging`) are tri-state, so unknown models still get
@@ -290,6 +294,13 @@ details and the implementation-vs-unverified table.
   outcomes remain partly unknown and failures are tolerated. The live account
   returned `onlinestatus` and status fields with the VW Play Connect telemetry
   block inactive (`telemetry.status = -1`).
+- **Service/trip data is read-only:** the integration only performs GETs for
+  the SOB maintenance plan/offers and dealer lookup (cached 24 h) and monthly
+  Carnet trip statistics (cached 1 h, disabled with `enable_trips: false`).
+  It does not create/cancel bookings, submit claims, add/delete service
+  history, create revalidation intentions or dispatch roadside assistance.
+  Trip GPS `locations` and trip IDs are stripped before storage/attributes.
+  See [`docs/TRIPS-AND-SERVICE.md`](docs/TRIPS-AND-SERVICE.md).
 - **Rate limits unknown:** poll at 300 s or slower (default 300 s, UI minimum
   60 s). HTTP 429 is surfaced with a `Retry-After` hint and not retried
   automatically. Avoid running conflicting sessions with the official app.

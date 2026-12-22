@@ -487,3 +487,41 @@ def test_extended_field_validation_errors() -> None:
         VehicleState.from_dict({**base, "recalls": ["bad"]})
     with pytest.raises(StateValidationError, match="online_status_code"):
         VehicleState.from_dict({**base, "online_status_code": "abc"})
+
+
+def test_trips_and_ethanol_roundtrip_and_validation() -> None:
+    trips = {
+        "available": True,
+        "month": "2026-12",
+        "summary": {
+            "distance_km": 12.5,
+            "trip_count": 2,
+            "avg_fuel_economy_kmpl": 11.4,
+            "avg_speed_kmh": 24.0,
+        },
+        "last_trip": None,
+        "comparison": None,
+        "recent_trips": [],
+    }
+    state = VehicleState.from_dict(
+        {
+            "vin": "VW1",
+            "captured_at": "2026-12-22T12:00:00Z",
+            "ethanol_level_percent": "55",
+            "trips": trips,
+        }
+    )
+    assert state.ethanol_level_percent == 55.0
+    assert state.trips == trips
+    data = state.to_dict()
+    assert data["ethanol_level_percent"] == 55.0
+    assert data["trips"] == trips
+    assert VehicleState.from_dict(data) == state
+
+    base = {"vin": "VW1", "captured_at": "2026-12-22T12:00:00Z"}
+    with pytest.raises(StateValidationError, match="ethanol_level_percent"):
+        VehicleState.from_dict({**base, "ethanol_level_percent": 101})
+    with pytest.raises(StateValidationError, match="trips"):
+        VehicleState.from_dict({**base, "trips": ["bad"]})
+    with pytest.raises(StateValidationError, match="trips"):
+        VehicleState(vin="VW1", captured_at=datetime(2026, 12, 22, 12, tzinfo=UTC), trips=[])  # type: ignore[arg-type]

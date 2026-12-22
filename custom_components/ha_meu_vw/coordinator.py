@@ -16,6 +16,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .const import (
     CONF_CLIENT_SECRET,
     CONF_ENABLE_COMMANDS,
+    CONF_ENABLE_TRIPS,
     CONF_MOCK,
     CONF_PASSWORD,
     CONF_POLL_INTERVAL,
@@ -77,6 +78,12 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
                 entry.data.get(CONF_ENABLE_COMMANDS, True),
             )
         )
+        self.enable_trips = bool(
+            entry.options.get(
+                CONF_ENABLE_TRIPS,
+                entry.data.get(CONF_ENABLE_TRIPS, True),
+            )
+        )
         self.selected_vins = self._selected_vins(entry)
         self._poll_interval = int(
             entry.options.get(
@@ -115,6 +122,12 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
             session_token=entry.data.get(CONF_SESSION_TOKEN, ""),
             client_secret=entry.data.get(CONF_CLIENT_SECRET, ""),
             spin=entry.options.get(CONF_SPIN, entry.data.get(CONF_SPIN, "")),
+            enable_trips=bool(
+                entry.options.get(
+                    CONF_ENABLE_TRIPS,
+                    entry.data.get(CONF_ENABLE_TRIPS, True),
+                )
+            ),
             region=entry.data.get(CONF_REGION, DEFAULT_REGION),
             vin=entry.options.get(CONF_VIN, entry.data.get(CONF_VIN, "")) or "",
         )
@@ -271,6 +284,7 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
         return {
             "selected_vins": sorted(self.selected_vins),
             "enable_commands": self.enable_commands,
+            "enable_trips": self.enable_trips,
             "update_interval_seconds": self._poll_interval,
             "vehicles": vehicles,
         }
