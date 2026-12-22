@@ -268,7 +268,7 @@ details and the implementation-vs-unverified table.
 |---|---|
 | Unit, fixture and HA runtime tests | Local `pytest` suite: **396 passed** (includes HA 2026.2.3 runtime harness and add-on tests); `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
 | Hassfest | Passed locally via `ghcr.io/home-assistant/hassfest` (all 25 plugins, `Integrations: 1`, `Invalid integrations: 0`) |
-| HACS validation action | Workflow configured; runs against the public repository once pushed/on schedule — not yet validated on GitHub |
+| HACS validation action | Passed `ghcr.io/hacs/action:main` (category `integration`) against the public repository: **All (10) checks passed** (archived, brands, description, hacs.json, information, categories, manifest, issues, license, topics); workflow `.github/workflows/validate.yml` runs the same check |
 | Live Meu VW account | **Not verified** — needs real credentials/VIN |
 | Live Home Assistant install via HACS | **Not verified** — needs a real HA instance |
 | Optional Supervisor add-on | **Fixture-tested only** |
