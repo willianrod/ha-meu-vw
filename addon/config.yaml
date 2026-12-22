@@ -1,5 +1,5 @@
 name: Meu VW
-version: "0.3.2"
+version: "0.3.3"
 slug: ha_meu_vw
 description: >-
   Optional MQTT bridge for Volkswagen vehicles using the Meu VW app (Brazil,

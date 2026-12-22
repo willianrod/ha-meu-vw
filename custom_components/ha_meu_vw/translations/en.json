@@ -92,7 +92,7 @@
     },
     "error": {
       "credentials_required": "Enter the required value.",
-      "invalid_auth": "VW rejected the e-mail/password or requires verification. Check your credentials in the official app, wait a few minutes if rate-limited, or use Advanced: browser sign-in / refresh token. See the diagnostic detail on the form and Home Assistant logs.",
+      "invalid_auth": "VW login failed. The exact VW step, HTTP status and error message are shown in the diagnostic detail below and in the Home Assistant logs.",
       "cannot_connect": "Could not reach the Meu VW identity/API service (network, TLS or timeout). Check Home Assistant internet access and try again; see the diagnostic detail on the form and logs.",
       "no_vehicles": "Login succeeded, but no vehicles were returned. Add your car in the official Meu VW app and make sure Carro Conectado is active.",
       "terms_unavailable": "Could not load the Carro Conectado terms. Retry, or use the refresh token fallback if the problem persists.",

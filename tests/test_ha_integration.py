@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -1102,3 +1103,144 @@ async def test_browser_signin_failure_shows_detail_and_new_url(hass):
     assert result["errors"] == {"base": "invalid_auth"}
     assert "did not contain a code" in result["description_placeholders"]["error_detail"]
     assert result["description_placeholders"]["authorize_url"] != first_url
+
+
+def _live_like_login_transport(
+    *,
+    password_response: dict | None = None,
+    identifier_response: dict | None = None,
+):
+    """Real VwAuthClient transport reaching a synthetic live-shaped password page."""
+    from conftest import FakeHttpTransport
+
+    from custom_components.ha_meu_vw.vwlib.auth import DEFAULT_CLIENT_ID
+
+    identity = "https://identity.na.vwgroup.io"
+    signin = f"{identity}/signin-service/v1/{DEFAULT_CLIENT_ID}"
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{identity}/oidc/v1/authorize?"),
+        status=302,
+        headers={"Location": f"{signin}?relayState=relay-0"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{signin}?relayState="),
+        body=(Path(__file__).parent / "fixtures" / "auth_login_identifier.html").read_text(
+            encoding="utf-8"
+        ),
+    )
+    transport.add(
+        "POST",
+        f"{signin}/login/identifier",
+        **(
+            identifier_response
+            or {
+                "status": 303,
+                "headers": {"Location": f"{signin}/login/authenticate?relayState=relay-p"},
+            }
+        ),
+    )
+    password_page = (
+        "<!DOCTYPE html><html><head><title>Fazer login - Introduzir senha</title>"
+        "<script>window._IDK = {templateModel: {"
+        'template: "loginAuthenticate", hmac: "h", relayState: "relay-p",'
+        ' postAction: "login/authenticate", error: null'
+        '}, csrf_parameterName: "_csrf", csrf_token: "c"};</script>'
+        '</head><body><div id="app"></div></body></html>'
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{signin}/login/authenticate?"),
+        body=password_page,
+    )
+    transport.add(
+        "POST",
+        f"{signin}/login/authenticate",
+        **(
+            password_response
+            or {
+                "status": 401,
+                "json_data": {"error": "invalid", "error_description": "Invalid password"},
+            }
+        ),
+    )
+    return transport
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_detail"),
+    [
+        (
+            "identifier_400",
+            ["HTTP 400", "identifier denied by VW"],
+        ),
+        (
+            "password_400_general",
+            ["HTTP 400", "Acesso bloqueado", "Muitas tentativas de login"],
+        ),
+        (
+            "password_401",
+            ["HTTP 401", "Invalid password"],
+        ),
+    ],
+)
+async def test_config_flow_surfaces_real_vw_http_400_401_details(hass, case, expected_detail):
+    from custom_components.ha_meu_vw.vwlib.auth import MemorySessionStore, VwAuthClient
+    from custom_components.ha_meu_vw.vwlib.client import VwVehicleClient
+    from custom_components.ha_meu_vw.vwlib.config import ClientConfig
+
+    if case == "identifier_400":
+        transport = _live_like_login_transport(
+            identifier_response={
+                "status": 400,
+                "json_data": {"error": "access_denied", "message": "identifier denied by VW"},
+            }
+        )
+    elif case == "password_400_general":
+        general_error = (
+            "<!DOCTYPE html><html><head><title>Volkswagen ID</title></head><body>"
+            "<div>Alguma coisa deu errado. Tente novamente.</div>"
+            "<script>window._IDK = {templateModel: {"
+            'template: "generalErrorBranded", errorTitle: "Acesso bloqueado",'
+            ' errorDescription: "Muitas tentativas de login"}, csrf_token: "x"'
+            "};</script></body></html>"
+        )
+        transport = _live_like_login_transport(
+            password_response={
+                "status": 400,
+                "body": general_error,
+                "headers": {"Content-Type": "text/html"},
+            }
+        )
+    else:
+        transport = _live_like_login_transport(
+            password_response={
+                "status": 401,
+                "json_data": {
+                    "error": "login.errors.password_invalid",
+                    "error_description": "Invalid password",
+                },
+            }
+        )
+
+    client = VwVehicleClient(
+        ClientConfig(username="driver@example.test", password="synthetic-password"),
+        auth=VwAuthClient(
+            session=transport.session(), state="synthetic-state", nonce="synthetic-nonce"
+        ),
+        session_store=MemorySessionStore(),
+    )
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(client, None),
+    ):
+        result = await _submit_credentials(hass, "driver@example.test", "synthetic-password")
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "credentials"
+    assert result["errors"] == {"base": "invalid_auth"}
+    detail = result["description_placeholders"]["error_detail"]
+    for fragment in expected_detail:
+        assert fragment in detail, detail
+    assert "synthetic-password" not in detail
