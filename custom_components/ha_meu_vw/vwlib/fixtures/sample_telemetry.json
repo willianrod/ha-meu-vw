@@ -28,5 +28,96 @@
   "warnings": [
     "Service due soon"
   ],
-  "status_at": "2026-12-21T11:59:30Z"
+  "status_at": "2026-12-21T11:59:30Z",
+  "door_locks": {
+    "frontLeft": true,
+    "frontRight": true,
+    "rearLeft": true,
+    "rearRight": true
+  },
+  "lights": {
+    "parking": false
+  },
+  "heading": "NORTH",
+  "location_source": "vehicleStatus",
+  "clamp_state": "OFF",
+  "instrument_cluster_at": "2026-12-21T10:59:22-03:00",
+  "online_checked_at": "2026-12-21T11:59:00Z",
+  "online_status_code": 0,
+  "service": {
+    "next_service_km": 24680,
+    "next_service_date": "2027-06-15",
+    "next_service_title": "Revisão programada",
+    "next_service_type": "REVISION_NORMAL",
+    "warranty_status": "HAS_WARRANTY",
+    "warranty_until": "15-06-2028",
+    "warranty_months": 36,
+    "last_service_odometer_km": 12000,
+    "first_service_odometer_km": 9000,
+    "service_end_date": "2027-03-09T19:40:32+00:00",
+    "history": [
+      {
+        "source": "automatic",
+        "title": "Revisão anterior",
+        "date": "2026-11-20",
+        "odometer_km": 12000,
+        "revalidated": false,
+        "expired": false
+      }
+    ]
+  },
+  "health": {
+    "status": "ALL_GOOD",
+    "priority": "D",
+    "checked_at": "2026-12-21T11:59:00Z",
+    "odo_read_count": 12340,
+    "odo_unit": "km",
+    "categories": [
+      {
+        "code": "COMFORT",
+        "description": "Conforto",
+        "priority": "D",
+        "messages": []
+      }
+    ],
+    "maintenance": [
+      {
+        "distance": "10000",
+        "daysCount": "180",
+        "eventStatusCode": "2",
+        "eventStatusDesc": "ALL_GOOD",
+        "eventType": "INSPECTION",
+        "eventTypeDesc": "Service inspection",
+        "uom": "km"
+      }
+    ]
+  },
+  "vehicle_details": {
+    "model_name": "Novo Nivus Highline",
+    "version_name": "Highline",
+    "model_year": 2025,
+    "model_code": "CH24BY",
+    "engine": "R3 1,0l 94kW(128PS) 200Nm 4V TSI E100",
+    "fuel_type": "E00",
+    "fuel_description": "Ethanol 0% bis 100%",
+    "transmission": "AQ250-6F",
+    "drive_type": "Frontantrieb",
+    "platform": "MQB",
+    "tsp_provider": "ATC",
+    "has_vw_play": false,
+    "connect_status": false,
+    "connectivity_status": "Connect car connected",
+    "telemetry_status": "Connect car unavailable",
+    "ocu_state": "ACTIVE",
+    "ocu_carrier": "CubicBrazil",
+    "available_privileges": [
+      "guardianSettingsCurfewSettings",
+      "honkAndFlashALL",
+      "lockAndUnlockALL",
+      "vehicleHealthALL",
+      "vehicleStatusALL"
+    ],
+    "trip_stats_available": true
+  },
+  "recalls": []
 }

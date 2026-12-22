@@ -160,10 +160,10 @@ than fake zeros.
 
 | Platform | Entities |
 |---|---|
-| `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
-| `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), online. If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
-| `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`. |
-| `device_tracker` | GPS location from status/latest-location data, with `location_timestamp` attribute when available. |
+| `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Live-verified extras (2026-12-22): next service (km; attributes: date, title, service history, last/first service odometer, warranty status/until/months), warranty, vehicle health report (`ALL_GOOD` etc.; attributes: priority, checked_at, categories, maintenance events), recalls (count + list), vehicle details (model code + engine/fuel/transmission/drive/manufacturer/production/platform/OCU/connectivity/available-privileges attributes), clamp state, instrument cluster time, heading. Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
+| `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), per-door lock entities (from `doorLockStatus`; on = locked), per-light entities (from `lightStatus`, e.g. parking lights), online (attributes: `last_checked`, `status_code`). If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
+| `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`, with `door_locks` and `clamp_state` attributes. |
+| `device_tracker` | GPS location from status/latest-location data, with `location_timestamp`, `heading` and `location_source` attributes when available. |
 | `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). |
 
 Fuel entities are skipped for detected BEVs; fuel/EV capability flags
@@ -281,11 +281,14 @@ details and the implementation-vs-unverified table.
   reconstructed from bytecode; whether VW accepts a client-generated P-256
   key and pairing is unknown. Never rely on remote engine start in enclosed
   spaces or unsafe situations.
-- **Inferred units/fields:** fuel consumption (`long_fuel_consumption`) is
-  inferred as km/L; naive telemetry timestamps are interpreted as Brazil time
-  (`-03:00`); some optional endpoints (`latestLocation`, history outcomes) are
-  still unverified live and failures are tolerated; the live account returned
-  `onlinestatus` and status fields with telemetry inactive.
+- **Inferred units/fields:** fuel consumption (`long_fuel_consumption` and
+  status `fuelConsumption`) is inferred as km/L; naive telemetry timestamps are
+  interpreted as Brazil time (`-03:00`); `latestLocation`/`onlinestatus` and
+  the extended status fields were confirmed live on 2026-12-22 (see
+  [`docs/LIVE-ENDPOINT-SWEEP.md`](docs/LIVE-ENDPOINT-SWEEP.md)); history
+  outcomes remain partly unknown and failures are tolerated. The live account
+  returned `onlinestatus` and status fields with the VW Play Connect telemetry
+  block inactive (`telemetry.status = -1`).
 - **Rate limits unknown:** poll at 300 s or slower (default 300 s, UI minimum
   60 s). HTTP 429 is surfaced with a `Retry-After` hint and not retried
   automatically. Avoid running conflicting sessions with the official app.
@@ -309,7 +312,9 @@ details and the implementation-vs-unverified table.
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, tests, linting,
 hassfest/HACS validation and the `vwlib` sync workflow for the add-on. Reverse
 engineering notes (endpoints, payloads, evidence labels, fixture provenance,
-confirmed vs. inferred) live in [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md).
+confirmed vs. inferred) live in [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md);
+the 2026-12-22 live endpoint sweep and hidden-field findings are in
+[`docs/LIVE-ENDPOINT-SWEEP.md`](docs/LIVE-ENDPOINT-SWEEP.md).
 
 ## Disclaimer
 

@@ -98,8 +98,43 @@ async def test_mock_entry_setup_entities_and_services(hass):
     tracker_state = hass.states.get(tracker_ids[0])
     assert tracker_state.attributes["latitude"] == -23.5505
     assert tracker_state.attributes["longitude"] == -46.6333
+    assert tracker_state.attributes["heading"] == "NORTH"
+    assert tracker_state.attributes["location_source"] == "vehicleStatus"
     sensor_state = hass.states.get(next(e for e in sensor_ids if "odometer" in e))
     assert sensor_state.state == "12345.6"
+
+    # Extended live-verified entities/attributes from the mock fixture.
+    new_sensor_keys = (
+        "next_service",
+        "warranty",
+        "vehicle_health",
+        "recalls",
+        "vehicle_details",
+        "clamp_state",
+        "instrument_cluster_time",
+        "heading",
+    )
+    for key in new_sensor_keys:
+        assert any(key in entity_id for entity_id in sensor_ids), key
+    next_service_state = hass.states.get(next(e for e in sensor_ids if "next_service" in e))
+    assert next_service_state.state == "24680"
+    assert next_service_state.attributes["next_service_date"] == "2027-06-15"
+    assert next_service_state.attributes["warranty_status"] == "HAS_WARRANTY"
+    health_state = hass.states.get(next(e for e in sensor_ids if "vehicle_health" in e))
+    assert health_state.state == "ALL_GOOD"
+    assert health_state.attributes["priority"] == "D"
+    details_state = hass.states.get(next(e for e in sensor_ids if "vehicle_details" in e))
+    assert details_state.state == "CH24BY"
+    assert details_state.attributes["engine"].startswith("R3 1,0l")
+    assert "lockAndUnlockALL" in details_state.attributes["available_privileges"]
+    binary_ids = hass.states.async_entity_ids("binary_sensor")
+    assert any("front_left" in e and "lock" in e for e in binary_ids)
+    assert any("parking" in e for e in binary_ids)
+    lock_state = hass.states.get(lock_id)
+    assert lock_state.attributes["door_locks"]["frontLeft"] is True
+    online_state = hass.states.get(next(e for e in binary_ids if "online" in e))
+    assert online_state.attributes["status_code"] == 0
+    assert online_state.attributes["last_checked"] == "2026-12-21T11:59:00+00:00"
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

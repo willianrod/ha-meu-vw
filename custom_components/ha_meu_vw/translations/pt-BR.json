@@ -158,6 +158,30 @@
       },
       "warnings": {
         "name": "Avisos"
+      },
+      "next_service": {
+        "name": "Próxima revisão"
+      },
+      "warranty": {
+        "name": "Garantia"
+      },
+      "vehicle_health": {
+        "name": "Saúde do veículo"
+      },
+      "recalls": {
+        "name": "Recalls"
+      },
+      "vehicle_details": {
+        "name": "Detalhes do veículo"
+      },
+      "clamp_state": {
+        "name": "Estado da ignição"
+      },
+      "instrument_cluster_time": {
+        "name": "Horário do painel"
+      },
+      "heading": {
+        "name": "Direção"
       }
     },
     "binary_sensor": {

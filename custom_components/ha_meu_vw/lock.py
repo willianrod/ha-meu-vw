@@ -39,6 +39,10 @@ class MeuVwLock(MeuVwEntity, LockEntity):
         if state is not None:
             attrs["doors_open"] = dict(state.doors_open)
             attrs["windows_open"] = dict(state.windows_open)
+            if state.door_locks:
+                attrs["door_locks"] = dict(state.door_locks)
+            if state.clamp_state:
+                attrs["clamp_state"] = state.clamp_state
         return attrs
 
     async def async_lock(self, **kwargs: Any) -> None:

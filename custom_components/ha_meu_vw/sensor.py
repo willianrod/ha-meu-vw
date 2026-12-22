@@ -131,6 +131,58 @@ SENSOR_DESCRIPTIONS: tuple[SensorDescription, ...] = (
         value_fn=lambda state: len(state.warnings),
         feature="warnings",
     ),
+    SensorDescription(
+        key="next_service",
+        field=None,
+        icon="mdi:wrench-clock",
+        unit="km",
+        precision=0,
+        value_fn=lambda state: state.service.get("next_service_km"),
+    ),
+    SensorDescription(
+        key="warranty",
+        field=None,
+        icon="mdi:shield-check",
+        value_fn=lambda state: (
+            state.service.get("warranty_status") or state.service.get("warranty_until")
+        ),
+    ),
+    SensorDescription(
+        key="vehicle_health",
+        field=None,
+        icon="mdi:heart-pulse",
+        value_fn=lambda state: state.health.get("status"),
+    ),
+    SensorDescription(
+        key="recalls",
+        field=None,
+        icon="mdi:alert-decagram-outline",
+        value_fn=lambda state: len(state.recalls),
+    ),
+    SensorDescription(
+        key="vehicle_details",
+        field=None,
+        icon="mdi:car-info",
+        value_fn=lambda state: (
+            state.vehicle_details.get("model_code") or state.vehicle_details.get("model_year")
+        ),
+    ),
+    SensorDescription(
+        key="clamp_state",
+        field="clamp_state",
+        icon="mdi:car-key",
+    ),
+    SensorDescription(
+        key="instrument_cluster_time",
+        field="instrument_cluster_at",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-outline",
+    ),
+    SensorDescription(
+        key="heading",
+        field="heading",
+        icon="mdi:compass",
+    ),
 )
 
 
@@ -168,8 +220,19 @@ class MeuVwSensor(MeuVwEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs = super().extra_state_attributes
         state = self.vehicle_state
-        if self._description.key == "warnings" and state is not None:
+        if state is None:
+            return attrs
+        key = self._description.key
+        if key == "warnings":
             attrs["warnings"] = list(state.warnings)
+        elif key in ("next_service", "warranty"):
+            attrs.update(state.service)
+        elif key == "vehicle_health":
+            attrs.update(state.health)
+        elif key == "vehicle_details":
+            attrs.update(state.vehicle_details)
+        elif key == "recalls":
+            attrs["recalls"] = [dict(item) for item in state.recalls]
         return attrs
 
 

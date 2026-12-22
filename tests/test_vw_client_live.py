@@ -861,3 +861,333 @@ def test_client_close_closes_http_and_auth(tmp_path: Path, fixed_clock) -> None:
     )
     client.close()
     assert auth.closed is True
+
+
+def test_parse_api_timestamp_epoch_millis_and_seconds() -> None:
+    expected = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+    assert parse_api_timestamp(1767225600000) == expected
+    assert parse_api_timestamp("1767225600000") == expected
+    assert parse_api_timestamp(1767225600) == expected
+    assert parse_api_timestamp(123) is None
+    assert parse_api_timestamp(0) is None
+    assert parse_api_timestamp(float("nan")) is None
+
+
+def test_get_telemetry_maps_live_extended_fields_and_omits_identifiers(
+    tmp_path: Path, fixed_clock
+) -> None:
+    seed_session(tmp_path, fixed_clock)
+    transport = FakeHttpTransport()
+    config_data = load_json("api_country_config.json")
+    config_data["vehicle"].update(
+        {
+            "vehicleVersionYear": 2025,
+            "vehicleVersionColor": "Cinza Moonstone",
+            "vehicleVersionCode": "CH24BY",
+            "hasVwPlay": False,
+            "hasCarnet": True,
+            "hasSmartManual": True,
+            "hasOtto": False,
+            "hasCognitive": True,
+            "connectStatus": False,
+            "isStolenFlag": False,
+            "lastVehicleServiceMileage": 12000,
+            "vwServiceEndDate": "2027-03-09T19:40:32.271+00:00",
+        }
+    )
+    config_data["carnet"].update(
+        {
+            "status": 1,
+            "statusDesc": "Connect car connected",
+            "userId": "11111111-2222-3333-4444-555555555555",
+            "associationStatus": "ASSOCIATION_VERIFIED",
+            "tosStatus": "TOS_ACCEPTED",
+            "spinStatus": "SPIN_AVAILABLE",
+            "vehicle": {
+                "vin": VIN,
+                "vehicleId": VEHICLE_ID,
+                "modelName": "Novo Nivus Highline",
+                "modelYear": "2025",
+                "modelCode": "CH24BY",
+                "engineTypeCode": "ICE",
+                "engineCode": "DHS",
+                "engineDescription": "R3 1,0l 94kW(128PS) 200Nm 4V TSI E100",
+                "fuelType": "E00",
+                "fuelDescription": "Ethanol 0% bis 100%",
+                "transmissionDescription": "AQ250-6F",
+                "driveTypeDescription": "Frontantrieb",
+                "manufacturerName": "VW DO BRASIL, ANCHIETA",
+                "factoryModelCode": "CH24BY",
+                "productionDate": "2024-12-16T00:00:00.000Z",
+                "platform": "MQB",
+                "tspProvider": "ATC",
+                "navigationAvailable": False,
+                "lastOtarDate": "2025-02-14T00:00:00.000Z",
+                "stolenFlag": "N",
+                "ocuSim": {
+                    "market": "lac-br",
+                    "ocuState": "ACTIVE",
+                    "defaultMno": "CubicBrazil",
+                    "imei": "000000000000000",
+                    "euiccid": "00000000000000000000000000000000",
+                    "ocuSimProfile": {
+                        "mnoProvider": "CubicBrazil",
+                        "simState": "ACTIVE",
+                        "msisdn": "00000000000",
+                        "imsi": "000000000000000",
+                        "iccid": "0000000000000000000",
+                    },
+                },
+            },
+            "privileges": {
+                "lockAndUnlockALL": {"capabilityStatus": "AVAILABLE"},
+                "remoteStartALL": {"capabilityStatus": "NOT_AVAILABLE"},
+                "guardianSettingsValetSettings": {"capabilityStatus": "AVAILABLE"},
+            },
+            "featureData": {
+                "featureGroup": "Trips",
+                "features": [
+                    {"featureCode": "TripStats", "capability": "AVAILABLE"},
+                    {"featureCode": "UBIDataShare", "capability": "NOT_AVAILABLE"},
+                ],
+            },
+            "vehicleHealthData": {
+                "odoReadCount": 12340,
+                "odoUOM": "km",
+                "vhrTimeStamp": 1767225600000,
+                "overallPriorityCode": "D",
+                "overAllPriorityDescription": "ALL_GOOD",
+                "applicableCategories": [
+                    {
+                        "categoryCode": "COMFORT",
+                        "categoryDesc": "Conforto",
+                        "categoryPriorityCode": "D",
+                        "diagnosticMessages": [],
+                    }
+                ],
+                "vhrMaintEvents": [
+                    {
+                        "distance": "29600",
+                        "daysCount": "346",
+                        "eventStatusCode": "2",
+                        "eventStatusDesc": "ALL_GOOD",
+                        "eventType": "INSPECTION",
+                    }
+                ],
+            },
+        }
+    )
+    config_data["telemetry"] = {
+        "status": -1,
+        "statusDesc": "Connect car unavailable",
+        "data": None,
+    }
+    config_data["sobConfig"] = {
+        "nextService": {
+            "km": 24680,
+            "date": "2027-06-15",
+            "revisionType": "REVISION_NORMAL",
+            "title": "Revisão programada",
+        },
+        "warrantyDetail": {
+            "type": "STANDARD",
+            "limitMonth": 36,
+            "limitWarrantyDate": "15-06-2028",
+            "hasWarranty": True,
+            "warrantyStatus": "HAS_WARRANTY",
+            "extendedWarrantyMonth": 0,
+        },
+        "automaticVehicleHistorical": [
+            {
+                "title": "Segunda revisão",
+                "date": "2026-11-20",
+                "odometer": 12000,
+                "revalidated": False,
+                "expired": False,
+            }
+        ],
+        "manualVehicleHistorical": [],
+        "firstServiceOdometer": 10000,
+        "engineType": "STANDARD",
+    }
+    config_data["recall"] = {"serviceList": []}
+    status_data = load_json("api_vehicle_status.json")["data"]
+    status_data.update(
+        {
+            "currentMileage": 15000,
+            "fuelConsumption": 9.5,
+            "instrumentCluserTime": "2026-12-21T10:59:22",
+            "clampState": "OFF",
+            "platform": "MQB",
+            "powerStatus": {
+                "cruiseRange": 470,
+                "fuelPercentRemaining": 100,
+                "cruiseRangeUnits": "KM",
+            },
+            "nextMaintenanceMilestone": {"mileageInterval": 0, "absoluteMileage": 15000},
+        }
+    )
+    status_data["exteriorStatus"] = {
+        "doorStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "trunk": "CLOSED",
+            "hood": "CLOSED",
+        },
+        "doorLockStatus": {
+            "frontLeft": "LOCKED",
+            "frontRight": "LOCKED",
+            "rearLeft": "LOCKED",
+            "rearRight": "LOCKED",
+        },
+        "windowStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "convertibleTop": "UNSUPPORTED",
+            "sunRoof": "UNSUPPORTED",
+            "rearSunRoof": "UNSUPPORTED",
+        },
+        "lightStatus": {"parking": "OFF"},
+    }
+    status_data["timestamp"] = "2026-12-21T12:00:00.000Z"
+    status_data["location"] = {
+        "latitude": -23.0,
+        "longitude": -46.0,
+        "timestamp": "2026-12-21T12:00:00.000Z",
+    }
+    status_data["lastParkedLocation"] = dict(status_data["location"])
+
+    transport.add("GET", CONFIG_URL, json_data=config_data)
+    transport.add("GET", STATUS_URL, json_data={"data": status_data})
+    transport.add(
+        "GET",
+        ONLINE_URL,
+        json_data={
+            "vid": VEHICLE_ID,
+            "status": "device.connected",
+            "time": "2026-12-21T11:59:00Z",
+            "statusCode": 0,
+        },
+    )
+    transport.add(
+        "GET",
+        LOCATION_URL,
+        json_data={
+            "data": {
+                "eventTimeStamp": 1767225600000,
+                "source": "vehicleStatus",
+                "location": {
+                    "latitude": "-23.5505",
+                    "longitude": "-46.6333",
+                    "headingDirection": "NORTH",
+                },
+            }
+        },
+    )
+    client = make_client(tmp_path, fixed_clock, transport)
+    client.login()
+    state = client.get_telemetry(VIN)
+
+    assert state.odometer_km == 15000.0
+    assert state.fuel_level_percent == 100.0
+    assert state.range_km == 470.0
+    assert abs((state.fuel_consumption_kmpl or 0) - 9.5) < 1e-9
+    assert state.door_locks == {
+        "frontLeft": True,
+        "frontRight": True,
+        "rearLeft": True,
+        "rearRight": True,
+    }
+    assert state.lights == {"parking": False}
+    assert state.windows_open == {
+        "frontLeft": False,
+        "frontRight": False,
+        "rearLeft": False,
+        "rearRight": False,
+    }
+    assert state.clamp_state == "OFF"
+    assert state.instrument_cluster_at == datetime(2026, 12, 21, 13, 59, 22, tzinfo=UTC)
+    assert state.latitude == -23.5505
+    assert state.longitude == -46.6333
+    assert state.location_at == datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+    assert state.heading == "NORTH"
+    assert state.location_source == "vehicleStatus"
+    assert state.online is True
+    assert state.online_checked_at == datetime(2026, 12, 21, 11, 59, 0, tzinfo=UTC)
+    assert state.online_status_code == 0
+
+    assert state.service["next_service_km"] == 24680
+    assert state.service["next_service_date"] == "2027-06-15"
+    assert state.service["next_service_title"] == "Revisão programada"
+    assert state.service["warranty_status"] == "HAS_WARRANTY"
+    assert state.service["warranty_until"] == "15-06-2028"
+    assert state.service["last_service_odometer_km"] == 12000
+    assert state.service["history"] == [
+        {
+            "source": "automatic",
+            "title": "Segunda revisão",
+            "date": "2026-11-20",
+            "odometer_km": 12000,
+            "revalidated": False,
+            "expired": False,
+        }
+    ]
+    assert state.health["status"] == "ALL_GOOD"
+    assert state.health["priority"] == "D"
+    assert state.health["checked_at"] == "2026-01-01T00:00:00Z"
+    assert state.health["categories"][0]["code"] == "COMFORT"
+    assert state.health["maintenance"][0]["eventType"] == "INSPECTION"
+    assert state.vehicle_details["model_code"] == "CH24BY"
+    assert state.vehicle_details["engine"].startswith("R3 1,0l")
+    assert state.vehicle_details["available_privileges"] == [
+        "guardianSettingsValetSettings",
+        "lockAndUnlockALL",
+    ]
+    assert state.vehicle_details["trip_stats_available"] is True
+    assert state.vehicle_details["telemetry_status"] == "Connect car unavailable"
+    assert state.vehicle_details["has_vw_play"] is False
+    assert state.vehicle_details["ocu_state"] == "ACTIVE"
+    assert state.vehicle_details["ocu_carrier"] == "CubicBrazil"
+    assert state.recalls == ()
+    serialized = json.dumps(state.to_dict())
+    for forbidden in (
+        "000000000000000",
+        "00000000000000000000000000000000",
+        "00000000000",
+        "0000000000000000000",
+    ):
+        assert forbidden not in serialized
+    assert VehicleState.from_dict(state.to_dict()) == state
+
+
+def test_resolve_user_id_prefers_carnet_uuid_for_spin(tmp_path: Path, fixed_clock) -> None:
+    seed_session(tmp_path, fixed_clock)
+    config_data = load_json("api_country_config.json")
+    config_data["user"]["userId"] = 9999999
+    config_data["carnet"]["userId"] = "11111111-2222-3333-4444-555555555555"
+    spin_url = API_BASE + "v2/carnet/user/11111111-2222-3333-4444-555555555555/spin/status"
+    transport = FakeHttpTransport()
+    transport.add("GET", CONFIG_URL, json_data=config_data)
+    transport.add(
+        "GET",
+        spin_url,
+        json_data={
+            "data": {
+                "spinStatus": "DEFINED",
+                "remainingTries": 6,
+                "securityLevel": "HG_3",
+            }
+        },
+    )
+    client = make_client(tmp_path, fixed_clock, transport)
+    client.login()
+    status = client.get_spin_status()
+    assert status["spinStatus"] == "DEFINED"
+    assert client._resolve_user_id() == "11111111-2222-3333-4444-555555555555"
+    spin_requests = transport.calls("GET", spin_url)
+    assert len(spin_requests) == 1
+    assert spin_requests[0].headers["x-user-id"] == "11111111-2222-3333-4444-555555555555"

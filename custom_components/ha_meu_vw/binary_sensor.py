@@ -63,6 +63,7 @@ class MeuVwBinarySensor(MeuVwEntity, BinarySensorEntity):
         device_class: BinarySensorDeviceClass | None = None,
         icon: str | None = None,
         value_fn: Callable[[VehicleState], bool | None],
+        attributes_fn: Callable[[VehicleState], dict[str, Any]] | None = None,
     ) -> None:
         super().__init__(coordinator, vin, entity_key, name=name)
         if translation_key is not None:
@@ -70,6 +71,7 @@ class MeuVwBinarySensor(MeuVwEntity, BinarySensorEntity):
         self._attr_device_class = device_class
         self._attr_icon = icon
         self._value_fn = value_fn
+        self._attributes_fn = attributes_fn
 
     @property
     def is_on(self) -> bool | None:
@@ -77,6 +79,14 @@ class MeuVwBinarySensor(MeuVwEntity, BinarySensorEntity):
         if state is None:
             return None
         return self._value_fn(state)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs = super().extra_state_attributes
+        state = self.vehicle_state
+        if state is not None and self._attributes_fn is not None:
+            attrs.update(self._attributes_fn(state))
+        return attrs
 
 
 def _any_open(mapping: Any) -> bool | None:
@@ -145,6 +155,35 @@ async def async_setup_entry(
                 )
             )
 
+        # Per-door lock state (live 2026-12-22: exteriorStatus.doorLockStatus).
+        # True = locked; no device_class is set to avoid ambiguous on/off semantics.
+        for key in sorted(state.door_locks):
+            slug = _snake(key)
+            entities.append(
+                MeuVwBinarySensor(
+                    coordinator,
+                    vin,
+                    f"door_lock_{slug}",
+                    name=f"{_humanize_key(key)} door lock",
+                    icon="mdi:lock",
+                    value_fn=lambda s, k=key: s.door_locks.get(k),
+                )
+            )
+
+        # Light status map (live 2026-12-22: exteriorStatus.lightStatus parking).
+        for key in sorted(state.lights):
+            slug = _snake(key)
+            entities.append(
+                MeuVwBinarySensor(
+                    coordinator,
+                    vin,
+                    f"light_{slug}",
+                    name=f"{_humanize_key(key)} light",
+                    device_class=BinarySensorDeviceClass.LIGHT,
+                    value_fn=lambda s, k=key: s.lights.get(k),
+                )
+            )
+
         if capabilities.supports("online", default=True):
             entities.append(
                 MeuVwBinarySensor(
@@ -154,6 +193,19 @@ async def async_setup_entry(
                     translation_key="online",
                     device_class=BinarySensorDeviceClass.CONNECTIVITY,
                     value_fn=lambda s: s.online,
+                    attributes_fn=lambda s: {
+                        k: v
+                        for k, v in (
+                            (
+                                "last_checked",
+                                s.online_checked_at.isoformat()
+                                if s.online_checked_at is not None
+                                else None,
+                            ),
+                            ("status_code", s.online_status_code),
+                        )
+                        if v is not None
+                    },
                 )
             )
 

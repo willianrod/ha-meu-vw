@@ -192,6 +192,108 @@ def _openings_map(value: Any, name: str) -> dict[str, bool]:
     return result
 
 
+def _status_bool_map(
+    value: Any,
+    name: str,
+    *,
+    true_values: frozenset[str],
+    false_values: frozenset[str],
+) -> dict[str, bool]:
+    """Parse a keyed status map (e.g. per-door locks, lights), skipping unsupported keys."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise StateValidationError(f"{name}: expected object of booleans/statuses")
+    result: dict[str, bool] = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not key.strip():
+            raise StateValidationError(f"{name}: keys must be non-empty strings")
+        if isinstance(item, bool):
+            result[key] = item
+        elif isinstance(item, str):
+            text = item.strip().lower()
+            if text in true_values:
+                result[key] = True
+            elif text in false_values:
+                result[key] = False
+            # Values such as UNSUPPORTED/UNKNOWN are ignored so the entity is omitted.
+        else:
+            raise StateValidationError(
+                f"{name}.{key}: expected boolean or status string, got {item!r}"
+            )
+    return result
+
+
+def _lock_map(value: Any, name: str = "door_locks") -> dict[str, bool]:
+    """Parse per-door lock status (LOCKED/UNLOCKED) into booleans."""
+    return _status_bool_map(
+        value,
+        name,
+        true_values=frozenset({"locked", "lock", "true", "1", "closed"}),
+        false_values=frozenset({"unlocked", "unlock", "false", "0", "open"}),
+    )
+
+
+def _lights_map(value: Any, name: str = "lights") -> dict[str, bool]:
+    """Parse light status (ON/OFF) into booleans; unsupported keys are skipped."""
+    return _status_bool_map(
+        value,
+        name,
+        true_values=frozenset({"on", "true", "1", "active"}),
+        false_values=frozenset({"off", "false", "0", "inactive"}),
+    )
+
+
+def _optional_int(value: Any, name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise StateValidationError(f"{name}: expected integer or null, got {value!r}")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(float(text))
+        except ValueError as exc:
+            raise StateValidationError(f"{name}: expected integer or null, got {value!r}") from exc
+    raise StateValidationError(f"{name}: expected integer or null, got {value!r}")
+
+
+def _optional_text(value: Any, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise StateValidationError(f"{name}: expected string or null, got {value!r}")
+    text = value.strip()
+    return text or None
+
+
+def _optional_mapping(value: Any, name: str) -> dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise StateValidationError(f"{name}: expected object or null")
+    return dict(value)
+
+
+def _mappings_tuple(value: Any, name: str) -> tuple[Mapping[str, Any], ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
+        raise StateValidationError(f"{name}: expected list of objects")
+    result: list[Mapping[str, Any]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, Mapping):
+            raise StateValidationError(f"{name}[{index}]: expected object, got {item!r}")
+        result.append(dict(item))
+    return tuple(result)
+
+
 def _warnings_tuple(value: Any, name: str = "warnings") -> tuple[str, ...]:
     """Parse a warning list from strings or upstream warning objects.
 
@@ -285,7 +387,12 @@ _OPTIONAL_BOOLS: tuple[str, ...] = (
     "engine_running",
 )
 
-_OPTIONAL_TIMESTAMPS: tuple[str, ...] = ("location_at", "status_at")
+_OPTIONAL_TIMESTAMPS: tuple[str, ...] = (
+    "location_at",
+    "status_at",
+    "instrument_cluster_at",
+    "online_checked_at",
+)
 
 
 @dataclass(frozen=True)
@@ -331,6 +438,19 @@ class VehicleState:
     online: bool | None = None
     warnings: tuple[str, ...] = ()
     status_at: datetime | None = None
+    # Extended live-verified fields (2026-12-22 endpoint sweep).
+    door_locks: Mapping[str, bool] = field(default_factory=dict)
+    lights: Mapping[str, bool] = field(default_factory=dict)
+    heading: str | None = None
+    location_source: str | None = None
+    clamp_state: str | None = None
+    instrument_cluster_at: datetime | None = None
+    online_checked_at: datetime | None = None
+    online_status_code: int | None = None
+    service: Mapping[str, Any] = field(default_factory=dict)
+    health: Mapping[str, Any] = field(default_factory=dict)
+    vehicle_details: Mapping[str, Any] = field(default_factory=dict)
+    recalls: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.vin, str) or not self.vin.strip():
@@ -358,12 +478,30 @@ class VehicleState:
         for name, mapping in (
             ("doors_open", self.doors_open),
             ("windows_open", self.windows_open),
+            ("door_locks", self.door_locks),
+            ("lights", self.lights),
         ):
             if not isinstance(mapping, Mapping):
                 raise StateValidationError(f"{name}: expected object of booleans")
             for key, item in mapping.items():
                 if not isinstance(key, str) or not isinstance(item, bool):
                     raise StateValidationError(f"{name}.{key}: expected boolean")
+        for name in ("service", "health", "vehicle_details"):
+            if not isinstance(getattr(self, name), Mapping):
+                raise StateValidationError(f"{name}: expected object")
+        if not isinstance(self.recalls, tuple) or any(
+            not isinstance(item, Mapping) for item in self.recalls
+        ):
+            raise StateValidationError("recalls: expected tuple of objects")
+        for name in ("heading", "location_source", "clamp_state"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, str):
+                raise StateValidationError(f"{name}: expected string or null")
+        if self.online_status_code is not None and (
+            not isinstance(self.online_status_code, int)
+            or isinstance(self.online_status_code, bool)
+        ):
+            raise StateValidationError("online_status_code: expected integer or null")
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> VehicleState:
@@ -386,9 +524,21 @@ class VehicleState:
             "captured_at": captured_at,
             "doors_open": _openings_map(data.get("doors_open"), "doors_open"),
             "windows_open": _openings_map(data.get("windows_open"), "windows_open"),
+            "door_locks": _lock_map(data.get("door_locks"), "door_locks"),
+            "lights": _lights_map(data.get("lights"), "lights"),
             "warnings": _warnings_tuple(data.get("warnings")),
             "latitude": _optional_float(data.get("latitude"), "latitude"),
             "longitude": _optional_float(data.get("longitude"), "longitude"),
+            "heading": _optional_text(data.get("heading"), "heading"),
+            "location_source": _optional_text(data.get("location_source"), "location_source"),
+            "clamp_state": _optional_text(data.get("clamp_state"), "clamp_state"),
+            "online_status_code": _optional_int(
+                data.get("online_status_code"), "online_status_code"
+            ),
+            "service": _optional_mapping(data.get("service"), "service"),
+            "health": _optional_mapping(data.get("health"), "health"),
+            "vehicle_details": _optional_mapping(data.get("vehicle_details"), "vehicle_details"),
+            "recalls": _mappings_tuple(data.get("recalls"), "recalls"),
         }
         for name, _low, _high in _OPTIONAL_NUMBERS:
             if name in ("latitude", "longitude"):
@@ -436,6 +586,26 @@ class VehicleState:
             "online": self.online,
             "warnings": list(self.warnings),
             "status_at": (format_timestamp(self.status_at) if self.status_at is not None else None),
+            "door_locks": dict(self.door_locks),
+            "lights": dict(self.lights),
+            "heading": self.heading,
+            "location_source": self.location_source,
+            "clamp_state": self.clamp_state,
+            "instrument_cluster_at": (
+                format_timestamp(self.instrument_cluster_at)
+                if self.instrument_cluster_at is not None
+                else None
+            ),
+            "online_checked_at": (
+                format_timestamp(self.online_checked_at)
+                if self.online_checked_at is not None
+                else None
+            ),
+            "online_status_code": self.online_status_code,
+            "service": dict(self.service),
+            "health": dict(self.health),
+            "vehicle_details": dict(self.vehicle_details),
+            "recalls": [dict(item) for item in self.recalls],
         }
         return result
 

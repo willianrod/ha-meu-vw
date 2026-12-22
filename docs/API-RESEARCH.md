@@ -1031,9 +1031,15 @@ client-rendered with no HTML form, relative `postAction: "login/authenticate"` w
 `/login/authenticate?relayState=...`; naive `urljoin` produced `/login/login/authenticate` → HTTP
 400 `generalErrorBranded`). Token exchange and refresh succeeded; `GET v2/core/vehicles/garage`
 returned one vehicle and `get_telemetry` produced status-derived odometer/fuel/range/lock/online
-fields (telemetry inactive on that account). Still unverified live: OTP/MFA/CAPTCHA pages,
-Carro Conectado terms acceptance, remote lock/honk/engine commands and SPIN/pairing acceptance,
-BEV/PHEV fields and other models, and the Supervisor add-on packaging.
+fields (telemetry inactive on that account). A read-only endpoint sweep on the same day captured
+the live shapes of status (`doorLockStatus`, `lightStatus`, `clampState`, `instrumentCluserTime`,
+`powerStatus`, `fuelConsumption`), `latestLocation` (nested `location`, `headingDirection`, epoch-ms
+`eventTimeStamp`), `onlinestatus` (`time`, `statusCode`), embedded `vehicleHealthData` (VHS),
+`sobConfig` service/warranty/history, vehicle manufacturing details, privileges/features, and found
+that SPIN calls require the Carnet UUID `userId` (not the numeric core userId). Details:
+[`LIVE-ENDPOINT-SWEEP.md`](LIVE-ENDPOINT-SWEEP.md). Still unverified live: OTP/MFA/CAPTCHA pages,
+remote lock/honk/engine commands and SPIN/pairing acceptance, BEV/PHEV fields and other models,
+alert/trip endpoints (server returned 400/403/404 for this account), and Supervisor add-on packaging.
 
 ### 11.1 Implemented from static evidence
 

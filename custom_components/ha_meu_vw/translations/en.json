@@ -158,6 +158,30 @@
       },
       "warnings": {
         "name": "Warnings"
+      },
+      "next_service": {
+        "name": "Next service"
+      },
+      "warranty": {
+        "name": "Warranty"
+      },
+      "vehicle_health": {
+        "name": "Vehicle health"
+      },
+      "recalls": {
+        "name": "Recalls"
+      },
+      "vehicle_details": {
+        "name": "Vehicle details"
+      },
+      "clamp_state": {
+        "name": "Clamp state"
+      },
+      "instrument_cluster_time": {
+        "name": "Instrument cluster time"
+      },
+      "heading": {
+        "name": "Heading"
       }
     },
     "binary_sensor": {

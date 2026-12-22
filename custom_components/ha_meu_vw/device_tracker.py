@@ -46,8 +46,13 @@ class MeuVwTracker(MeuVwEntity, TrackerEntity):
     def extra_state_attributes(self) -> dict[str, object]:
         attrs = dict(super().extra_state_attributes)
         state = self.vehicle_state
-        if state is not None and state.location_at is not None:
-            attrs["location_timestamp"] = state.location_at.isoformat()
+        if state is not None:
+            if state.location_at is not None:
+                attrs["location_timestamp"] = state.location_at.isoformat()
+            if state.heading:
+                attrs["heading"] = state.heading
+            if state.location_source:
+                attrs["location_source"] = state.location_source
         return attrs
 
 

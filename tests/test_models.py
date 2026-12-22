@@ -435,3 +435,55 @@ def test_phev_keeps_both_fuel_and_electric_fields() -> None:
     assert state.fuel_level_percent == 60.0
     assert state.battery_level_percent == 40.0
     assert state.charging is False
+
+
+def test_extended_live_fields_roundtrip_and_status_maps() -> None:
+    state = VehicleState.from_dict(
+        {
+            "vin": "VW1",
+            "captured_at": "2026-12-22T14:05:00Z",
+            "door_locks": {"frontLeft": "LOCKED", "rearLeft": "UNLOCKED", "sunRoof": "UNSUPPORTED"},
+            "lights": {"parking": "OFF", "headlights": "ON", "unknown": "UNSUPPORTED"},
+            "heading": "NORTH",
+            "location_source": "vehicleStatus",
+            "clamp_state": "OFF",
+            "instrument_cluster_at": "2026-12-22T10:59:22-03:00",
+            "online_checked_at": "2026-12-22T02:37:30.897Z",
+            "online_status_code": "0",
+            "service": {"next_service_km": 24680, "history": [{"title": "Revisão"}]},
+            "health": {"status": "ALL_GOOD", "priority": "D", "maintenance": []},
+            "vehicle_details": {
+                "model_code": "CH24BY",
+                "available_privileges": ["lockAndUnlockALL"],
+            },
+            "recalls": [{"code": "R1", "title": "Recall"}],
+        }
+    )
+    assert state.door_locks == {"frontLeft": True, "rearLeft": False}
+    assert state.lights == {"parking": False, "headlights": True}
+    assert state.heading == "NORTH"
+    assert state.location_source == "vehicleStatus"
+    assert state.clamp_state == "OFF"
+    assert state.instrument_cluster_at == datetime(2026, 12, 22, 13, 59, 22, tzinfo=UTC)
+    assert state.online_checked_at == datetime(2026, 12, 22, 2, 37, 30, 897000, tzinfo=UTC)
+    assert state.online_status_code == 0
+    assert state.service["next_service_km"] == 24680
+    assert state.health["status"] == "ALL_GOOD"
+    assert state.vehicle_details["model_code"] == "CH24BY"
+    assert state.recalls == ({"code": "R1", "title": "Recall"},)
+
+    roundtrip = state.to_dict()
+    assert roundtrip["instrument_cluster_at"] == "2026-12-22T13:59:22Z"
+    assert roundtrip["door_locks"] == {"frontLeft": True, "rearLeft": False}
+    assert roundtrip["recalls"] == [{"code": "R1", "title": "Recall"}]
+    assert VehicleState.from_dict(roundtrip) == state
+
+
+def test_extended_field_validation_errors() -> None:
+    base = {"vin": "VW1", "captured_at": "2026-12-22T14:05:00Z"}
+    with pytest.raises(StateValidationError, match="door_locks"):
+        VehicleState.from_dict({**base, "door_locks": "bad"})
+    with pytest.raises(StateValidationError, match="recalls"):
+        VehicleState.from_dict({**base, "recalls": ["bad"]})
+    with pytest.raises(StateValidationError, match="online_status_code"):
+        VehicleState.from_dict({**base, "online_status_code": "abc"})
