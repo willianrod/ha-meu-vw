@@ -1,0 +1,63 @@
+configuration:
+  username:
+    name: Volkswagen account username
+    description: E-mail address used by the VW client adapter (live mode only).
+  password:
+    name: Volkswagen account password
+    description: Password for the VW account. Stored by Home Assistant as a secret.
+  vin:
+    name: Vehicle identification number
+    description: Optional VIN to select a specific vehicle. Leave blank to use the first vehicle returned by the account.
+  region:
+    name: Region
+    description: Regional VW backend to target. The live Meu VW client targets Brazil (BR).
+  poll_interval:
+    name: Poll interval (seconds)
+    description: How often to fetch telemetry and publish state (30-3600 seconds).
+  mock:
+    name: Mock mode
+    description: Use the deterministic built-in mock backend. No VW API calls are made.
+  enable_commands:
+    name: Enable remote commands
+    description: >-
+      Expose lock/unlock and command buttons (honk, flash, honk+flash, engine
+      start/stop) over MQTT. Engine start/stop requires a SPIN. Off by default.
+  spin:
+    name: SPIN (remote command PIN)
+    description: >-
+      Optional VW SPIN/PIN used for remote engine start (and other commands
+      that require it). Stored by Home Assistant as a secret. Leave blank if
+      you only use lock/unlock, honk or flash.
+  mqtt_host:
+    name: MQTT broker host
+    description: Leave blank to use the Supervisor MQTT service discovery (core-mosquitto).
+  mqtt_port:
+    name: MQTT broker port
+    description: TCP port of the MQTT broker (usually 1883, or 8883 when TLS is enabled).
+  mqtt_username:
+    name: MQTT username
+    description: Optional MQTT broker username. Ignored when Supervisor discovery is used.
+  mqtt_password:
+    name: MQTT password
+    description: Optional MQTT broker password. Ignored when Supervisor discovery is used.
+  mqtt_client_id:
+    name: MQTT client ID
+    description: MQTT client identifier. Must be unique on the broker.
+  mqtt_ssl:
+    name: MQTT over TLS
+    description: Enable TLS for the MQTT connection (only when connecting to an external broker).
+  log_level:
+    name: Log level
+    description: Verbosity of addon logs.
+  session_token:
+    name: Stored refresh token
+    description: >-
+      Optional Meu VW refresh token. When no stored session exists it is used to
+      obtain access tokens without a password login. Can also be used to bypass
+      interactive VW ID steps (terms, MFA/OTP, verification).
+  client_secret:
+    name: OAuth client secret override
+    description: >-
+      Optional override for the app-embedded VW OAuth client secret. Leave blank
+      to use the built-in Meu VW APK credential; set it only if VW rotates the
+      client secret.

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8"/>
+  <title>Verificação em duas etapas</title>
+</head>
+<body>
+  <h1>Digite o código de verificação</h1>
+  <p>Enviamos um código de verificação para o seu e-mail.</p>
+  <form id="otpForm" method="POST"
+        action="/signin-service/v1/98a2cbe5-4f0e-4917-991f-78ffa7e07d00@apps_vw-dilab_com/login/otp">
+    <input type="hidden" name="_csrf" value="synthetic-otp-csrf"/>
+    <input type="hidden" name="relayState" value="synthetic-otp-relay"/>
+    <label for="otp">Código de verificação</label>
+    <input id="otp" name="otp" type="text" inputmode="numeric"
+           autocomplete="one-time-code" required="required"/>
+    <button type="submit">Confirmar</button>
+  </form>
+</body>
+</html>

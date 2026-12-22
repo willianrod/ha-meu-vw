@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Local environment / secrets
+.env
+.env.*
+*.pem
+*.key
+secrets/
+session.json
+options.json
+*.sqlite
+*.sqlite3
+
+# Raw APK / reverse-engineering artifacts must never be committed
+*.apk
+*.apks
+*.xapk
+*.dex
+*.smali
+*.hasm
+*.bundle
+*.js.map
+decompiled/
+disasm/
+dumps/
+apk-artifacts/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp

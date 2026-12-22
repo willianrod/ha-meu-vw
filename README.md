@@ -1,0 +1,289 @@
+# ha-meu-vw
+
+[![Tests](https://github.com/willianrod/ha-meu-vw/actions/workflows/tests.yml/badge.svg)](https://github.com/willianrod/ha-meu-vw/actions/workflows/tests.yml)
+[![Validate](https://github.com/willianrod/ha-meu-vw/actions/workflows/validate.yml/badge.svg)](https://github.com/willianrod/ha-meu-vw/actions/workflows/validate.yml)
+[![hassfest](https://github.com/willianrod/ha-meu-vw/actions/workflows/hassfest.yml/badge.svg)](https://github.com/willianrod/ha-meu-vw/actions/workflows/hassfest.yml)
+
+Home Assistant integration for the Brazilian **Meu VW** app
+(`br.com.vw.connected.car`). It polls vehicle data directly from the Meu VW
+cloud API, exposes sensors, binary sensors, a central lock, a GPS device
+tracker and remote-command buttons/services, and works with the models and
+powertrains present in the app rather than being hardcoded to one car.
+
+> **Unofficial project.** Not affiliated with, endorsed by or supported by
+> Volkswagen. It talks to the same private cloud API as the official Meu VW
+> Android app; that API can change or break without notice. Use at your own
+> risk. Poll conservatively (300 s or slower), keep the official app usable,
+> and do not run concurrent sessions while a remote command is in flight.
+
+## Features
+
+- **HACS integration** in `custom_components/ha_meu_vw/` — self-contained;
+  no MQTT broker or add-on required.
+- **Model-agnostic**: reads `vehicleModel`, version, model year and the
+  capability/config payload for each car; multiple vehicles per account or
+  an optional single-VIN filter. Unknown/legacy models use tri-state
+  capability fallback instead of crashing or hiding baseline telemetry.
+- **Config flow**: e-mail/password login through VW ID's legacy IDKit flow,
+  generic HTML form steps (e.g. OTP/e-mail verification/terms), refresh-token
+  login (`session_token`), reauthentication, and an offline **mock mode**.
+- **Entities**: odometer, 12 V battery, fuel, warnings, openings/lock/online,
+  GPS tracker, plus tolerant (unverified) EV/charging entity mappings when a
+  vehicle reports them.
+- **Remote commands**: lock/unlock, honk/flash, engine start/stop (subject to
+  vehicle privileges and live SPIN/pairing acceptance — see limitations).
+- **Services**, **options flow**, **diagnostics** (credentials, tokens, SPIN
+  and session data redacted), English and Brazilian Portuguese translations.
+- **Optional Supervisor add-on** (`addon/`, MQTT Discovery + ingress UI),
+  fixture-tested only. See [`addon/README.md`](addon/README.md). HACS is the
+  recommended install path.
+
+## Supported vehicles
+
+The integration reads vehicle identity and capability flags from the API
+rather than shipping per-model code. Model families observed/expected in the
+Brazilian Meu VW app include:
+
+- **Combustion / flex**: Nivus, Polo, Virtus, T-Cross, Taos, Gol, Voyage, Fox,
+  SpaceFox, Saveiro, Amarok, Jetta, Tiguan, Golf (TSI/GTI), Passat, Up!.
+- **Electrified**: models such as ID.4/ID.Buzz-family or hybrid trims
+  (e.g. Tiguan eHybrid) **where the account/payload reports them**. See the
+  honest note below before planning EV features.
+
+### Important BEV/PHEV note
+
+Static analysis of APK **52.5.0** and **60.6.4** found:
+
+- The only powertrain discriminator the app reads is the boolean
+  `config.vehicle.isElectric` (plus `sobConfig.isElectricWithoutDsp` and
+  model/version display text). There is no fuel/powertrain enum field.
+- **Neither APK parses traction battery state-of-charge, charging status or
+  plug state, charging power, electric range, or climate/AC data.** The only
+  battery field is 12 V starter battery voltage (`bateryvoltage`, upstream
+  spelling). `powerStatus.fuelPercentRemaining` and
+  `powerStatus.cruiseRange` are fuel-named fields; whether a BEV/PHEV server
+  repurposes them is unknown.
+- The app has **only four remote command endpoints**: lock/unlock,
+  honk/flash, engine start and engine stop. There are no charging, climate or
+  preconditioning commands.
+
+The integration therefore maps the evidenced fuel/status/telemetry fields
+for all cars, and includes tolerant alias mapping for possible future EV
+fields (`batteryLevel`, `soc`, `charging`, `pluggedIn`, `electricRange`,
+`chargePower`, etc.) and heuristic powertrain detection (BEV/PHEV/ICE/flex,
+tri-state/unknown). That EV mapping is **speculative future-facing code, not
+verified against a live BEV/PHEV or proven to exist upstream**. The
+`_speculative_ev_extension` blocks in the ID.4 and Tiguan fixtures are
+constructed test data, not API evidence. Details and fixture provenance are
+in [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md).
+
+Fixtures cover ICE/flex, SUV/TSI, GTI, pickup, BEV, PHEV and a sparse legacy
+model (`tests/fixtures/vehicle_models/`). No live Meu VW account has been
+exercised by this repository.
+
+## Installation (HACS — recommended)
+
+1. In Home Assistant open **HACS → Integrations** (HACS is integrated into
+   Home Assistant's Marketplace/settings from HA 2026.11).
+2. Open the menu → **Custom repositories**, add
+   `https://github.com/willianrod/ha-meu-vw` with category **Integration**.
+3. Install **Meu VW** and restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration → Meu VW**.
+5. Choose **Mock mode** to try the entities offline, or sign in with your
+   Meu VW e-mail/password (the config flow follows the VW ID HTML steps), or
+   paste a refresh token in `session_token` when interactive pages cannot be
+   automated.
+6. If the account/vehicle has not accepted **Carro Conectado** terms, follow
+   the terms acceptance step shown by the config flow.
+7. Optionally open the integration's **Configure** to set the poll interval,
+   filter to one VIN, enable/disable remote commands, or store a SPIN.
+
+### Manual installation
+
+Copy `custom_components/ha_meu_vw/` into your Home Assistant
+`config/custom_components/ha_meu_vw/`, restart Home Assistant, and add the
+integration as above.
+
+### Supervisor add-on (optional MQTT bridge)
+
+The add-on in [`addon/`](addon/README.md) is an alternative path for
+Supervisor users who prefer MQTT Discovery and an ingress status UI. It shares
+the same client library, is fixture-tested only, and does not replace the
+HACS integration.
+
+## Configuration
+
+Set in the config flow when adding the integration:
+
+| Option | Default | Description |
+|---|---|---|
+| `mock` | `false` | Offline deterministic demo vehicle; no credentials or network calls. |
+| `username` | `""` | Meu VW account e-mail (required for password login). |
+| `password` | `""` | Meu VW account password. Stored in the config entry; redacted in diagnostics. |
+| `session_token` | `""` | Optional refresh token; seeds/refreshes the session and bypasses password login. Use when the IdP shows CAPTCHA/JavaScript/interactive pages. |
+| `region` | `BR` | Only Brazil (`BR`) is supported by the researched API. |
+| `vin` | `""` | Optional VIN filter; blank imports every vehicle in the account. |
+| `enable_commands` | `true` | Expose/allow remote lock, honk/flash and engine actions. |
+
+Options flow (**Configure**):
+
+| Option | Default | Description |
+|---|---|---|
+| `poll_interval` | `300` | Seconds between polls (allowed range 60–3600; keep ≥ 300 to avoid rate limits). |
+| `vin` | `""` | Restrict loaded vehicles to one VIN (blank = all). |
+| `enable_commands` | `true` | Enable/disable command entities and service calls. |
+| `spin` | `""` | Optional SPIN/security PIN used for validation/SPIN header and remote engine start/stop. Stored in the config entry; redacted in diagnostics. |
+
+The app-embedded OAuth client ID and client secret are public app constants
+(not user secrets) and are used for token exchange/refresh. The optional add-on
+exposes a `client_secret` override in case VW rotates it. Refreshed tokens are
+persisted in Home Assistant's config entry storage; `diagnostics.py` redacts
+all credentials, tokens, session data and SPIN.
+
+## Entities
+
+Entity IDs use the VIN in unique IDs, so multiple vehicles are supported.
+Availability is honest: missing API values remain `unknown`/unavailable rather
+than fake zeros.
+
+| Platform | Entities |
+|---|---|
+| `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
+| `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), online. If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
+| `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`. |
+| `device_tracker` | GPS location from status/latest-location data, with `location_timestamp` attribute when available. |
+| `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). |
+
+Fuel entities are skipped for detected BEVs; fuel/EV capability flags
+(`fuel`, `electric`, `charging`) are tri-state, so unknown models still get
+baseline telemetry and benign entities. The speculative EV entities only
+appear when the payload/model heuristics mark them supported and are not
+verified live.
+
+## Services
+
+Services accept `vin` or `entity_id` to choose the vehicle. With exactly one
+loaded vehicle both can be omitted; with multiple vehicles you must specify
+one. `refresh` with no target refreshes all loaded vehicles.
+
+| Service | Description |
+|---|---|
+| `ha_meu_vw.lock` / `ha_meu_vw.unlock` | Lock/unlock central doors (`{lock: true|false}` API body). |
+| `ha_meu_vw.honk` / `ha_meu_vw.flash` | Honk (horn+lights) / flash lights using the confirmed `{horn, lights}` body. |
+| `ha_meu_vw.engine_start` / `ha_meu_vw.engine_stop` | Remote engine start/stop; `engine_start` and `engine_stop` accept an optional `spin` override. Requires `enable_commands` and supported vehicle privileges; see limitations for live SPIN/pairing acceptance. |
+| `ha_meu_vw.refresh` | Request an immediate coordinator refresh. |
+
+```yaml
+service: ha_meu_vw.unlock
+data:
+  vin: 9BWZZZ377VT004251
+```
+
+Command services raise an error when commands are disabled in options or when
+the selected vehicle/API rejects the command.
+
+## Authentication and interactive VW ID steps
+
+The integration uses the same public OAuth client embedded in the Meu VW APK
+against `identity.na.vwgroup.io`, then renews access tokens with the refresh
+token and persists rotated tokens in the config entry.
+
+- **Password login** follows the legacy VW ID IDKit flow: it GETs the authorize
+  URL, submits the e-mail identifier form, parses the password page's
+  `window._IDK` CSRF/HMAC/relay-state data, submits the password, follows
+  HTTPS redirects manually, and parses the `myvw://callback` code/tokens.
+- **Generic HTML form steps** returned by the IdP (for example OTP, e-mail
+  verification, or terms/consent pages that are ordinary HTML forms) are
+  presented by the config flow and submitted with their hidden fields and
+  cookies.
+- **Unsupported interactive pages** that require CAPTCHA, JavaScript-only
+  widgets or device approval cannot be scripted. The flow reports this and
+  you can complete the login in the official Meu VW app and paste a refresh
+  token into `session_token` instead.
+- **Carro Conectado terms**: when the account/vehicle reports Carro Conectado
+  terms not accepted, the config flow offers a TOS acceptance step using the
+  `manifest`/`manifestVersion` returned by
+  `GET v2/carnet/tsds/securecontent/tos` and the enrollment endpoints. Terms
+  may also be accepted in the official app first.
+- If authentication expires, Home Assistant prompts reauthentication; refresh
+  failures fall back to password login when credentials are stored.
+
+Full request details, endpoints and open questions are in
+[`docs/API-RESEARCH.md`](docs/API-RESEARCH.md).
+
+## Remote commands
+
+All command endpoints expect a `{ "data": { "correlationId": "..." } }`
+response and are gated by vehicle privilege flags
+(`lockAndUnlockALL`, `honkAndFlashALL`, `remoteStartALL` with
+`capabilityStatus === "AVAILABLE"`), plus `enable_commands`. Live response
+shapes and server-side SPIN enforcement are not yet live-verified.
+
+| Command | Request | Body / notes |
+|---|---|---|
+| Lock / unlock | `PUT v2/carnet/remote/lockunlock/vehicle/{vehicleId}` | Confirmed body `{"lock": true}` / `{"lock": false}`. |
+| Honk / flash | `PUT v2/carnet/remote/honkflash/vehicle/{vehicleId}` | Confirmed `{horn, lights}` body: honk/honk+flash uses `{"horn":true,"lights":true}`; flash uses `{"horn":false,"lights":true}`. |
+| Engine stop | `POST v2/carnet/remote/engine/stop/vehicle/{vehicleId}` | Confirmed request, no body. |
+| Engine start | `POST v2/carnet/remote/engine/start/vehicle/{vehicleId}` | Builds the APK-reconstructed body: `{timestamp: {remoteStartButtonSelect, firstSPINDigitEntry, lastSPINDigitEntry}, pairingId, privateKey}` with epoch-second timestamps and a P-256 PKCS#8 private key. |
+
+A SPIN configured in integration options/entry is used for SPIN validation and
+the `SPIN` header on Carnet requests (plus `x-user-id` when known). Engine
+start success requires a server-recognized pairing (`pairingId` tied to the
+key) and SPIN acceptance; both are **blocked on live-account verification**.
+See [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md) for SPIN/pairing endpoint
+details and the implementation-vs-unverified table.
+
+## Limitations
+
+- **No live verification yet:** no real Meu VW account, VIN or live Home
+  Assistant install was used. The API contract is reverse-engineered from APK
+  52.5.0/60.6.4 (with 52.6.0 BuildConfig cross-check); HTTP calls are
+  fixture-tested and the optional add-on is fixture-tested only.
+- **Brazil only:** the researched backend is `myvw-core-api.itd.vw.com.br` /
+  Brazilian Meu VW. Other regions use different apps/APIs.
+- **BEV/PHEV fields are speculative:** the APK has `isElectric` but no
+  traction SOC/charging/electric-range/climate parsing or commands. Tolerant
+  EV aliases are future-facing test surface, not confirmed upstream fields.
+- **Interactive auth is best-effort:** generic HTML pages are handled, but
+  CAPTCHA/JavaScript/device-approval pages cannot be automated headlessly;
+  use `session_token` if a step cannot be completed.
+- **Engine start/pairing acceptance is unverified:** the payload is
+  reconstructed from bytecode; whether VW accepts a client-generated P-256
+  key and pairing is unknown. Never rely on remote engine start in enclosed
+  spaces or unsafe situations.
+- **Inferred units/fields:** fuel consumption (`long_fuel_consumption`) is
+  inferred as km/L; naive telemetry timestamps are interpreted as Brazil time
+  (`-03:00`); some optional endpoints (`onlinestatus`, `latestLocation`) are
+  unverified live and failures are tolerated. Timestamps in histories/outcome
+  codes may be incomplete.
+- **Rate limits unknown:** poll at 300 s or slower (default 300 s, UI minimum
+  60 s). HTTP 429 is surfaced with a `Retry-After` hint and not retried
+  automatically. Avoid running conflicting sessions with the official app.
+- **Add-on:** optional and fixture-tested only; no live Supervisor, MQTT
+  broker or VW account validation yet.
+
+## Verification status
+
+| Check | Status |
+|---|---|
+| Unit, fixture and HA runtime tests | Local `pytest` suite: **396 passed** (includes HA 2026.2.3 runtime harness and add-on tests); `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
+| Hassfest | Passed locally via `ghcr.io/home-assistant/hassfest` (all 25 plugins, `Integrations: 1`, `Invalid integrations: 0`) |
+| HACS validation action | Workflow configured; runs against the public repository once pushed/on schedule — not yet validated on GitHub |
+| Live Meu VW account | **Not verified** — needs real credentials/VIN |
+| Live Home Assistant install via HACS | **Not verified** — needs a real HA instance |
+| Optional Supervisor add-on | **Fixture-tested only** |
+
+## Development
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, tests, linting,
+hassfest/HACS validation and the `vwlib` sync workflow for the add-on. Reverse
+engineering notes (endpoints, payloads, evidence labels, fixture provenance,
+confirmed vs. inferred) live in [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md).
+
+## Disclaimer
+
+MIT licensed. Repository: <https://github.com/willianrod/ha-meu-vw>. Not
+affiliated with Volkswagen AG. "Volkswagen", "Meu VW", "Carro Conectado" and
+vehicle model names are trademarks of their respective owners. Use only with
+vehicles/accounts you are authorized to access and obey local laws regarding
+remote vehicle control.

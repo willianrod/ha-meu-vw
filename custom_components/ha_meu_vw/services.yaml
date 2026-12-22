@@ -1,0 +1,87 @@
+lock:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+unlock:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+honk:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+flash:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+engine_start:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+    spin:
+      selector:
+        text:
+          type: password
+      description: Optional SPIN override; defaults to the SPIN configured in the integration.
+engine_stop:
+  fields:
+    vin:
+      selector:
+        text:
+      description: VIN of the vehicle. Optional when only one vehicle is loaded.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.
+    spin:
+      selector:
+        text:
+          type: password
+      description: Optional SPIN override; defaults to the SPIN configured in the integration.
+refresh:
+  fields:
+    vin:
+      selector:
+        text:
+      description: Optional VIN to refresh; omit to refresh all loaded vehicles.
+    entity_id:
+      selector:
+        entity:
+          integration: ha_meu_vw
+      description: Optional Meu VW entity identifying the vehicle.

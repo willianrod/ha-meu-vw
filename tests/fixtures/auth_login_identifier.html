@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="identitykit" content="loginIdentifier"/>
+  <title>Bem-vindo – Introduzir e-mail</title>
+</head>
+<body>
+<form class="content" id="emailPasswordForm"
+      name="emailPasswordForm"
+      method="POST"
+      novalidate="true"
+      action="/signin-service/v1/98a2cbe5-4f0e-4917-991f-78ffa7e07d00@apps_vw-dilab_com/login/identifier">
+  <input type="hidden" id="csrf" name="_csrf" value="synthetic-identifier-csrf"/>
+  <input type="hidden" id="input_relayState" name="relayState" value="synthetic-identifier-relay"/>
+  <input type="hidden" id="hmac" name="hmac" value="synthetic-identifier-hmac"/>
+  <input id="input_email" name="email" type="email" required="true"/>
+  <button id="next-btn" type="submit">Avançar</button>
+</form>
+</body>
+</html>

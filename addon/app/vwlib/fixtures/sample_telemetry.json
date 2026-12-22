@@ -1,0 +1,32 @@
+{
+  "vin": "VWMOCK00000000001",
+  "captured_at": "2026-12-21T12:00:00Z",
+  "odometer_km": 12345.6,
+  "fuel_level_percent": 62.0,
+  "fuel_consumption_kmpl": 13.2,
+  "battery_voltage": 12.6,
+  "doors_locked": true,
+  "doors_open": {
+    "frontLeft": false,
+    "frontRight": false,
+    "rearLeft": false,
+    "rearRight": false,
+    "trunk": false,
+    "hood": false
+  },
+  "windows_open": {
+    "frontLeft": false,
+    "frontRight": false,
+    "rearLeft": false,
+    "rearRight": false,
+    "sunRoof": false
+  },
+  "latitude": -23.5505,
+  "longitude": -46.6333,
+  "location_at": "2026-12-21T11:58:00Z",
+  "online": true,
+  "warnings": [
+    "Service due soon"
+  ],
+  "status_at": "2026-12-21T11:59:30Z"
+}

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8"/>
+  <title>Aceitar termos</title>
+</head>
+<body>
+  <h1>Termos do Carro Conectado</h1>
+  <p>Leia e aceite os termos para continuar.</p>
+  <form id="termsForm" method="post"
+        action="/signin-service/v1/98a2cbe5-4f0e-4917-991f-78ffa7e07d00@apps_vw-dilab_com/consent/terms">
+    <input type="hidden" name="_csrf" value="synthetic-terms-csrf"/>
+    <input type="hidden" name="continueUrl" value="myvw://callback?state=terms"/>
+    <label>
+      <input type="checkbox" name="accept_terms" value="yes" required="required"/>
+      Li e aceito os termos
+    </label>
+    <label for="contact-channel">Canal de contato</label>
+    <select id="contact-channel" name="contact-channel" required="required">
+      <option value="email" selected="selected">E-mail</option>
+      <option value="sms">SMS</option>
+    </select>
+    <label for="display-name">Nome de exibição</label>
+    <input id="display-name" name="display-name" type="text"/>
+    <button type="submit">Continuar</button>
+  </form>
+</body>
+</html>

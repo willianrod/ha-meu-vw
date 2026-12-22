@@ -1,0 +1,5 @@
+# Base image used by the Home Assistant Supervisor builder (one entry per supported arch).
+# The same multi-arch Python image is referenced for both architectures.
+build_from:
+  amd64: docker.io/library/python:3.13-slim-bookworm
+  aarch64: docker.io/library/python:3.13-slim-bookworm

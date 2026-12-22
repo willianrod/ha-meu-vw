@@ -1,0 +1,452 @@
+{
+  "enable_commands": true,
+  "messages": [
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "distance",
+        "json_attributes_topic": "meu_vw/vwmock00000000001/state",
+        "name": "Odometer",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_class": "total_increasing",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_odometer",
+        "unit_of_measurement": "km",
+        "value_template": "{{ value_json.odometer_km }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/sensor/meu_vw_vwmock00000000001/odometer/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:gas-station",
+        "name": "Fuel level",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_class": "measurement",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_fuel_level",
+        "unit_of_measurement": "%",
+        "value_template": "{{ value_json.fuel_level_percent }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/sensor/meu_vw_vwmock00000000001/fuel_level/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:fuel",
+        "name": "Fuel consumption",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_class": "measurement",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_fuel_consumption",
+        "unit_of_measurement": "km/L",
+        "value_template": "{{ value_json.fuel_consumption_kmpl }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/sensor/meu_vw_vwmock00000000001/fuel_consumption/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "voltage",
+        "name": "Battery voltage",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_class": "measurement",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_battery_voltage",
+        "unit_of_measurement": "V",
+        "value_template": "{{ value_json.battery_voltage }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/sensor/meu_vw_vwmock00000000001/battery_voltage/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "lock",
+        "name": "Doors locked",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_doors_locked",
+        "value_template": "{{ 'ON' if value_json.doors_locked else 'OFF' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/binary_sensor/meu_vw_vwmock00000000001/doors_locked/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "opening",
+        "name": "Doors open",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_doors_open",
+        "value_template": "{{ 'ON' if value_json.doors_open.values() | select | list | length > 0 else 'OFF' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/binary_sensor/meu_vw_vwmock00000000001/doors_open/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "opening",
+        "name": "Windows open",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_windows_open",
+        "value_template": "{{ 'ON' if value_json.windows_open.values() | select | list | length > 0 else 'OFF' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/binary_sensor/meu_vw_vwmock00000000001/windows_open/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "connectivity",
+        "name": "Online",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_online",
+        "value_template": "{{ 'ON' if value_json.online else 'OFF' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/binary_sensor/meu_vw_vwmock00000000001/online/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "device_class": "running",
+        "name": "Engine running",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "unique_id": "meu_vw_vwmock00000000001_engine_running",
+        "value_template": "{{ 'ON' if value_json.engine_running else 'OFF' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/binary_sensor/meu_vw_vwmock00000000001/engine_running/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:car",
+        "json_attributes_topic": "meu_vw/vwmock00000000001/location",
+        "name": "Location",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "source_type": "gps",
+        "unique_id": "meu_vw_vwmock00000000001_location"
+      },
+      "retain": true,
+      "topic": "homeassistant/device_tracker/meu_vw_vwmock00000000001/location/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/lock/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "name": "Central locking",
+        "optimistic": false,
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_lock": "LOCK",
+        "payload_not_available": "offline",
+        "payload_unlock": "UNLOCK",
+        "state_locked": "LOCKED",
+        "state_topic": "meu_vw/vwmock00000000001/state",
+        "state_unlocked": "UNLOCKED",
+        "unique_id": "meu_vw_vwmock00000000001_central_lock",
+        "value_template": "{{ 'LOCKED' if value_json.doors_locked else 'UNLOCKED' }}"
+      },
+      "retain": true,
+      "topic": "homeassistant/lock/meu_vw_vwmock00000000001/central_lock/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/command/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:bullhorn",
+        "name": "Honk",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "payload_press": "HONK",
+        "unique_id": "meu_vw_vwmock00000000001_honk"
+      },
+      "retain": true,
+      "topic": "homeassistant/button/meu_vw_vwmock00000000001/honk/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/command/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:car-light-high",
+        "name": "Flash lights",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "payload_press": "FLASH",
+        "unique_id": "meu_vw_vwmock00000000001_flash"
+      },
+      "retain": true,
+      "topic": "homeassistant/button/meu_vw_vwmock00000000001/flash/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/command/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:bullhorn",
+        "name": "Honk and flash",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "payload_press": "HONK_FLASH",
+        "unique_id": "meu_vw_vwmock00000000001_honk_flash"
+      },
+      "retain": true,
+      "topic": "homeassistant/button/meu_vw_vwmock00000000001/honk_flash/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/command/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:engine",
+        "name": "Engine start",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "payload_press": "ENGINE_START",
+        "unique_id": "meu_vw_vwmock00000000001_engine_start"
+      },
+      "retain": true,
+      "topic": "homeassistant/button/meu_vw_vwmock00000000001/engine_start/config"
+    },
+    {
+      "payload": {
+        "availability_topic": "meu_vw/vwmock00000000001/availability",
+        "command_topic": "meu_vw/vwmock00000000001/command/set",
+        "device": {
+          "identifiers": [
+            "meu_vw_vwmock00000000001"
+          ],
+          "manufacturer": "Volkswagen",
+          "model": "Volkswagen",
+          "name": "Meu VW VWMOCK00000000001",
+          "sw_version": "0.1.0"
+        },
+        "icon": "mdi:engine-off",
+        "name": "Engine stop",
+        "origin": {
+          "name": "ha-meu-vw-addon",
+          "sw_version": "0.1.0"
+        },
+        "payload_available": "online",
+        "payload_not_available": "offline",
+        "payload_press": "ENGINE_STOP",
+        "unique_id": "meu_vw_vwmock00000000001_engine_stop"
+      },
+      "retain": true,
+      "topic": "homeassistant/button/meu_vw_vwmock00000000001/engine_stop/config"
+    }
+  ],
+  "vin": "VWMOCK00000000001"
+}

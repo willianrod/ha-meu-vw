@@ -1,0 +1,60 @@
+name: Meu VW
+version: "0.1.0"
+slug: ha_meu_vw
+description: >-
+  Optional MQTT bridge for Volkswagen vehicles using the Meu VW app (Brazil,
+  covering ICE, flex-fuel, TSI, BEV and PHEV models). Publishes normalized
+  Carro Conectado / Meu VW Connect telemetry to Home Assistant via MQTT
+  Discovery, supports remote commands, and serves an ingress status/login-test
+  UI.
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:car-connected
+panel_title: Meu VW
+host_network: false
+hassio_api: true
+hassio_role: default
+services:
+  - mqtt:want
+options:
+  username: ""
+  password: ""
+  vin: ""
+  region: "BR"
+  poll_interval: 300
+  mock: false
+  enable_commands: false
+  spin: ""
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_username: ""
+  mqtt_password: ""
+  mqtt_client_id: "ha-meu-vw-addon"
+  mqtt_ssl: false
+  log_level: "info"
+  session_token: ""
+  client_secret: ""
+schema:
+  username: "str?"
+  password: "password?"
+  vin: "str?"
+  region: "list(BR|EU|US|CN)?"
+  poll_interval: "int(30,3600)"
+  mock: "bool"
+  enable_commands: "bool"
+  spin: "password?"
+  mqtt_host: "str?"
+  mqtt_port: "port?"
+  mqtt_username: "str?"
+  mqtt_password: "password?"
+  mqtt_client_id: "str?"
+  mqtt_ssl: "bool?"
+  log_level: "list(trace|debug|info|notice|warning|error|fatal)"
+  session_token: "password?"
+  client_secret: "password?"

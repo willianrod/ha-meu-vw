@@ -1,0 +1,909 @@
+"""Home Assistant runtime tests for the ha_meu_vw integration."""
+
+from __future__ import annotations
+
+from datetime import UTC
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.ha_meu_vw.const import (
+    CONF_ENABLE_COMMANDS,
+    CONF_MOCK,
+    CONF_PASSWORD,
+    CONF_REGION,
+    CONF_SESSION,
+    CONF_SESSION_TOKEN,
+    CONF_USERNAME,
+    CONF_VIN,
+    DOMAIN,
+)
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    """Allow loading the repo's custom_components in tests."""
+    yield
+
+
+async def test_mock_entry_setup_entities_and_services(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="mock-test",
+        data={
+            CONF_MOCK: True,
+            CONF_USERNAME: "",
+            CONF_PASSWORD: "",
+            CONF_VIN: "",
+            CONF_ENABLE_COMMANDS: True,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    lock_ids = hass.states.async_entity_ids("lock")
+    assert len(lock_ids) == 1
+    lock_id = lock_ids[0]
+    assert hass.states.get(lock_id).state == "locked"
+
+    sensor_ids = hass.states.async_entity_ids("sensor")
+    assert any("odometer" in entity_id for entity_id in sensor_ids)
+    assert any("fuel_level" in entity_id for entity_id in sensor_ids)
+    assert hass.states.async_entity_ids("device_tracker")
+    button_ids = hass.states.async_entity_ids("button")
+    assert any("honk" in entity_id for entity_id in button_ids)
+    assert any("start_engine" in entity_id for entity_id in button_ids)
+
+    # Standard lock entity command -> mock client -> coordinator refresh.
+    await hass.services.async_call("lock", "unlock", {"entity_id": lock_id}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(lock_id).state == "unlocked"
+
+    # Custom honk service.
+    await hass.services.async_call(
+        DOMAIN,
+        "honk",
+        {"entity_id": lock_id},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert hass.services.has_service(DOMAIN, "honk")
+    assert hass.services.has_service(DOMAIN, "engine_start")
+
+    # Engine start button works in mock mode without a real SPIN.
+    await hass.services.async_call(
+        DOMAIN,
+        "engine_start",
+        {"entity_id": lock_id, "spin": "1234"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
+    await hass.async_block_till_done()
+
+    tracker_ids = hass.states.async_entity_ids("device_tracker")
+    tracker_state = hass.states.get(tracker_ids[0])
+    assert tracker_state.attributes["latitude"] == -23.5505
+    assert tracker_state.attributes["longitude"] == -46.6333
+    sensor_state = hass.states.get(next(e for e in sensor_ids if "odometer" in e))
+    assert sensor_state.state == "12345.6"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_config_flow_mock_mode(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_MOCK: True,
+            CONF_USERNAME: "",
+            CONF_PASSWORD: "",
+            CONF_VIN: "9BWZZZ377VT004251",
+            CONF_ENABLE_COMMANDS: True,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MOCK] is True
+    assert result["data"][CONF_VIN] == "9BWZZZ377VT004251"
+    await hass.async_block_till_done()
+
+
+class _FakeAuthClient:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.closed = False
+
+    def login(self) -> None:
+        if self.fail:
+            from custom_components.ha_meu_vw.vwlib.auth import AuthError
+
+            raise AuthError("invalid credentials")
+
+    def list_vehicles(self):
+        from custom_components.ha_meu_vw.vwlib.client import VehicleInfo
+
+        return [VehicleInfo(vin="9BWZZZ377VT004251", model="Nivus")]
+
+    @property
+    def session(self):
+        from datetime import datetime, timedelta
+
+        from custom_components.ha_meu_vw.vwlib.auth import Session
+
+        return Session(
+            access_token="test-access",
+            refresh_token="test-refresh",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            id_token="test-id",
+        )
+
+    def close(self) -> None:
+        self.closed = True
+
+
+async def test_config_flow_live_validates_and_stores_session(hass):
+    fake = _FakeAuthClient()
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_USERNAME] == "driver@example.test"
+    assert result["data"][CONF_SESSION]["access_token"] == "test-access"
+    assert fake.closed is True
+
+
+async def test_config_flow_live_invalid_auth_shows_error(hass):
+    fake = _FakeAuthClient(fail=True)
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "wrong",
+                CONF_VIN: "",
+            },
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert fake.closed is True
+
+
+async def test_config_flow_requires_credentials(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_MOCK: False,
+            CONF_USERNAME: "",
+            CONF_PASSWORD: "",
+            CONF_SESSION_TOKEN: "",
+            CONF_VIN: "",
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_USERNAME: "credentials_required"}
+
+
+async def test_diagnostics_redacts_secrets(hass):
+    from custom_components.ha_meu_vw.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="diag-test",
+        data={
+            CONF_MOCK: True,
+            CONF_USERNAME: "driver@example.test",
+            CONF_PASSWORD: "super-secret-password",
+            CONF_SESSION_TOKEN: "super-secret-token",
+            "session": {"access_token": "secret-access", "refresh_token": "secret-refresh"},
+        },
+        options={"spin": "9876"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    blob = repr(diagnostics)
+    for secret in (
+        "driver@example.test",
+        "super-secret-password",
+        "super-secret-token",
+        "secret-access",
+        "secret-refresh",
+        "9876",
+    ):
+        assert secret not in blob
+    assert diagnostics["coordinator"]["vehicles"]
+
+
+async def test_options_flow_updates_and_reloads(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="options-test",
+        data={CONF_MOCK: True, CONF_ENABLE_COMMANDS: True},
+        options={},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "poll_interval": 600,
+            "vin": "",
+            "spin": "9999",
+            "enable_commands": False,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options["poll_interval"] == 600
+    assert entry.options["spin"] == "9999"
+    assert entry.options["enable_commands"] is False
+    assert entry.state is ConfigEntryState.LOADED
+
+    # Commands are disabled after the options reload.
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "unlock", {"vin": "VWMOCK00000000001"}, blocking=True
+        )
+
+
+class _FakeFleetClient:
+    """Fake live client returning three differently-powered vehicles."""
+
+    def __init__(self, *_args, **_kwargs) -> None:
+        from datetime import datetime
+
+        from custom_components.ha_meu_vw.vwlib.auth import Session
+        from custom_components.ha_meu_vw.vwlib.capabilities import (
+            Powertrain,
+            VehicleCapabilities,
+            derive_capabilities,
+        )
+        from custom_components.ha_meu_vw.vwlib.client import VehicleInfo
+        from custom_components.ha_meu_vw.vwlib.models import VehicleState
+
+        self._now = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+        self._session = Session(
+            access_token="fleet-access",
+            refresh_token="fleet-refresh",
+            expires_at=datetime(2026, 12, 22, 13, 0, tzinfo=UTC),
+        )
+        self._caps = {
+            "9BWEV00000000001": derive_capabilities(
+                info_payload={"vehicleModel": "ID.4"},
+                telemetry_data={"soc": "75", "charging": "true"},
+            ),
+            "9BWICE0000000002": derive_capabilities(
+                info_payload={
+                    "vehicleModel": "Polo TSI",
+                    "privileges": {
+                        "lockAndUnlockALL": {"capabilityStatus": "AVAILABLE"},
+                        "honkAndFlashALL": {"capabilityStatus": "AVAILABLE"},
+                    },
+                },
+                telemetry_data={"fuellevel": "50"},
+            ),
+            "9BWUNK0000000003": VehicleCapabilities(),
+        }
+        self._info = {
+            "9BWEV00000000001": VehicleInfo(
+                vin="9BWEV00000000001",
+                nickname="ID 4",
+                model="ID.4",
+                capabilities=self._caps["9BWEV00000000001"],
+            ),
+            "9BWICE0000000002": VehicleInfo(
+                vin="9BWICE0000000002",
+                nickname="Polo",
+                model="Polo",
+                version_name="TSI",
+                capabilities=self._caps["9BWICE0000000002"],
+            ),
+            "9BWUNK0000000003": VehicleInfo(
+                vin="9BWUNK0000000003",
+                nickname="Mystery",
+                model="Mystery",
+                capabilities=self._caps["9BWUNK0000000003"],
+            ),
+        }
+        self._states = {
+            "9BWEV00000000001": VehicleState(
+                vin="9BWEV00000000001",
+                captured_at=self._now,
+                odometer_km=1200.0,
+                battery_voltage=12.6,
+                battery_level_percent=75.0,
+                range_km=350.0,
+                charging=True,
+                plugged_in=True,
+                charge_power_kw=11.0,
+                doors_locked=True,
+                doors_open={"frontLeft": False, "trunk": False},
+                windows_open={"frontLeft": False},
+                latitude=-23.5,
+                longitude=-46.6,
+                online=True,
+            ),
+            "9BWICE0000000002": VehicleState(
+                vin="9BWICE0000000002",
+                captured_at=self._now,
+                odometer_km=5000.0,
+                fuel_level_percent=50.0,
+                fuel_consumption_kmpl=14.0,
+                doors_locked=False,
+                doors_open={"frontLeft": False},
+                windows_open={"frontLeft": False},
+                online=False,
+            ),
+            "9BWUNK0000000003": VehicleState(
+                vin="9BWUNK0000000003",
+                captured_at=self._now,
+                odometer_km=10.0,
+                doors_locked=True,
+            ),
+        }
+        # Silence unused import warning while documenting intent.
+        assert Powertrain is not None
+
+    @property
+    def session(self):
+        return self._session
+
+    def login(self) -> None:
+        return None
+
+    def list_vehicles(self):
+        return list(self._info.values())
+
+    def get_capabilities(self, vin: str):
+        return self._caps[vin.upper()]
+
+    def get_telemetry(self, vin: str):
+        return self._states[vin.upper()]
+
+    def send_command(self, vin, command, *, spin=None, pairing=None):
+        from custom_components.ha_meu_vw.vwlib.client import CommandResult
+
+        return CommandResult(success=True, message=f"{command.value} fake", correlation_id="c1")
+
+    def close(self) -> None:
+        return None
+
+
+async def test_multi_vehicle_generic_entities(hass):
+    from homeassistant.helpers import entity_registry as er
+
+    with patch(
+        "custom_components.ha_meu_vw.coordinator.create_client",
+        side_effect=lambda *a, **k: _FakeFleetClient(),
+    ):
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="fleet-test",
+            data={
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "pw",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(registry, entry.entry_id)
+    by_vin: dict[str, set[str]] = {}
+    for item in entries:
+        for vin in (
+            "9BWEV00000000001",
+            "9BWICE0000000002",
+            "9BWUNK0000000003",
+        ):
+            if vin in item.unique_id:
+                by_vin.setdefault(vin, set()).add(item.unique_id)
+
+    bev = by_vin["9BWEV00000000001"]
+    ice = by_vin["9BWICE0000000002"]
+    unknown = by_vin["9BWUNK0000000003"]
+
+    assert any(key.endswith("_sensor_battery_level") for key in bev)
+    assert not any(key.endswith("_sensor_fuel_level") for key in bev)
+    assert any(key.endswith("_binary_charging") for key in bev)
+    assert not any(key.endswith("_binary_engine_running") for key in bev)
+    assert not any(key.endswith("_button_engine_start") for key in bev)
+    assert any(key.endswith("_lock") for key in bev)
+    assert any(key.endswith("_device_tracker") for key in bev)
+
+    assert any(key.endswith("_sensor_fuel_level") for key in ice)
+    assert not any(key.endswith("_sensor_battery_level") for key in ice)
+    assert any(key.endswith("_binary_engine_running") for key in ice)
+    assert any(key.endswith("_button_honk") for key in ice)
+
+    # Unknown model: graceful baseline + fallback entities, no crash.
+    assert any(key.endswith("_lock") for key in unknown)
+    assert any(key.endswith("_sensor_odometer") for key in unknown)
+    assert any(key.endswith("_sensor_fuel_level") for key in unknown)
+    # No EV fields/capability for the unknown car -> no invented EV sensors.
+    assert not any(key.endswith("_sensor_battery_level") for key in unknown)
+
+
+async def test_reauth_flow_updates_credentials_and_session(hass):
+    fake = _FakeAuthClient()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="reauth-test",
+        data={
+            CONF_MOCK: False,
+            CONF_USERNAME: "old@example.test",
+            CONF_PASSWORD: "old-password",
+            CONF_REGION: "BR",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={
+                "source": config_entries.SOURCE_REAUTH,
+                "entry_id": entry.entry_id,
+                "unique_id": entry.unique_id,
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "reauth_confirm"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_USERNAME: "new@example.test",
+                CONF_PASSWORD: "new-password",
+                CONF_SESSION_TOKEN: "",
+            },
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_USERNAME] == "new@example.test"
+    assert entry.data[CONF_PASSWORD] == "new-password"
+    assert entry.data[CONF_SESSION]["access_token"] == "test-access"
+
+
+class _FakeInteractiveSession:
+    def __init__(self) -> None:
+        from custom_components.ha_meu_vw.vwlib.auth import (
+            InteractiveLoginField,
+            InteractiveLoginStep,
+        )
+
+        self.step = InteractiveLoginStep(
+            kind="form",
+            url="https://identity.na.vwgroup.io/login/otp",
+            title="OTP required",
+            message="Enter the verification code",
+            fields=(
+                InteractiveLoginField(
+                    name="otp-code",
+                    kind="text",
+                    label="Verification code",
+                    required=True,
+                ),
+                InteractiveLoginField(
+                    name="remember[me]",
+                    kind="checkbox",
+                    label="Remember this device",
+                    required=False,
+                    value=True,
+                ),
+                InteractiveLoginField(
+                    name="method",
+                    kind="select",
+                    label="Delivery method",
+                    required=False,
+                    value="sms",
+                    options=(("sms", "SMS"), ("email", "E-mail")),
+                ),
+            ),
+            hidden={"_csrf": "synthetic-csrf"},
+            action="https://identity.na.vwgroup.io/login/otp",
+            method="post",
+        )
+        self.submissions: list[dict[str, object]] = []
+
+    def start(self):
+        return self.step
+
+    def submit(self, values):
+        from datetime import UTC, datetime, timedelta
+
+        from custom_components.ha_meu_vw.vwlib.auth import AuthError, Session
+
+        self.submissions.append(dict(values))
+        if values.get("otp-code") != "123456":
+            raise AuthError("Invalid verification code")
+        return Session(
+            access_token="interactive-access",
+            refresh_token="interactive-refresh",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            id_token="interactive-id",
+        )
+
+
+class _FakeInteractiveAuth:
+    def __init__(self) -> None:
+        self.session = _FakeInteractiveSession()
+        self.calls: list[tuple[str, str]] = []
+
+    def start_interactive_login(self, username: str, password: str):
+        self.calls.append((username, password))
+        return self.session
+
+
+class _FakeInteractiveClient(_FakeAuthClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.auth = _FakeInteractiveAuth()
+
+    def login(self) -> None:
+        return None
+
+
+async def test_config_flow_interactive_step_renders_and_completes(hass):
+    fake = _FakeInteractiveClient()
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "interactive"
+        assert result["description_placeholders"]["title"] == "OTP required"
+        assert "verification code" in result["description_placeholders"]["message"].lower()
+        assert (
+            result["description_placeholders"]["url"] == "https://identity.na.vwgroup.io/login/otp"
+        )
+        assert "Verification code" in result["description_placeholders"]["fields"]
+        schema_keys = [str(getattr(key, "schema", key)) for key in result["data_schema"].schema]
+        assert "otp_code" in schema_keys
+        assert "remember_me" in schema_keys
+        assert all(
+            key.replace("_", "").isalnum() and not key.startswith("_") for key in schema_keys
+        )
+        from homeassistant.helpers import selector as ha_selector
+
+        schema_values = {
+            str(getattr(key, "schema", key)): value
+            for key, value in result["data_schema"].schema.items()
+        }
+        assert isinstance(schema_values["otp_code"], ha_selector.TextSelector)
+        assert isinstance(schema_values["remember_me"], ha_selector.BooleanSelector)
+        assert isinstance(schema_values["method"], ha_selector.SelectSelector)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                "otp_code": "123456",
+                "remember_me": False,
+                "method": "email",
+            },
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_USERNAME] == "driver@example.test"
+    assert result["data"][CONF_SESSION]["access_token"] == "interactive-access"
+    assert fake.closed is True
+    interaction = fake.auth.session
+    assert interaction.submissions == [
+        {
+            "otp-code": "123456",
+            "remember[me]": False,
+            "method": "email",
+        }
+    ]
+
+
+async def test_config_flow_manual_auth_session_token_fallback(hass):
+    from custom_components.ha_meu_vw.vwlib.auth import InteractiveLoginStep
+
+    class _ManualInteractive(_FakeInteractiveSession):
+        def start(self):
+            return InteractiveLoginStep(
+                kind="manual",
+                url="https://identity.na.vwgroup.io/challenge",
+                title="CAPTCHA required",
+                message="Complete the challenge in the official app",
+                instructions="Paste a refresh token after verification.",
+            )
+
+    fake_interactive = _FakeInteractiveClient()
+    fake_interactive.auth.session = _ManualInteractive()
+    fake_validation = _FakeAuthClient()
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        side_effect=[(fake_interactive, None), (fake_validation, None)],
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "manual_auth"
+        assert result["description_placeholders"]["title"] == "CAPTCHA required"
+        assert "Paste a refresh token" in result["description_placeholders"]["instructions"]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_SESSION_TOKEN: "pasted-refresh-token"},
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_SESSION_TOKEN] == "pasted-refresh-token"
+    assert result["data"][CONF_SESSION]["access_token"] == "test-access"
+    assert fake_validation.closed is True
+
+
+async def test_reauth_flow_supports_interactive_steps(hass):
+    fake = _FakeInteractiveClient()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="reauth-interactive-test",
+        data={
+            CONF_MOCK: False,
+            CONF_USERNAME: "old@example.test",
+            CONF_PASSWORD: "old-password",
+            CONF_REGION: "BR",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={
+                "source": config_entries.SOURCE_REAUTH,
+                "entry_id": entry.entry_id,
+                "unique_id": entry.unique_id,
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "reauth_confirm"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_USERNAME: "new@example.test",
+                CONF_PASSWORD: "new-password",
+                CONF_SESSION_TOKEN: "",
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "interactive"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"otp_code": "123456", "remember_me": True, "method": "sms"},
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_USERNAME] == "new@example.test"
+    assert entry.data[CONF_SESSION]["access_token"] == "interactive-access"
+    assert fake.closed is True
+
+
+class _FakeTermsClient(_FakeAuthClient):
+    def __init__(self, *, fetch_error: bool = False) -> None:
+        super().__init__()
+        self.fetch_error = fetch_error
+        self.accept_terms_calls: list[tuple[str, object, object]] = []
+        self.owner_calls: list[tuple[str, str, str]] = []
+        self.privacy_calls: list[tuple[str, str]] = []
+        self._config_payload = {
+            "carnet": {
+                "associationStatus": "ASSOCIATION_PENDING",
+                "tosStatus": "TOS_PENDING",
+            }
+        }
+
+    def needs_terms_acceptance(self, vin=None) -> bool:
+        del vin
+        return True
+
+    def fetch_carnet_terms(self):
+        if self.fetch_error:
+            raise RuntimeError("terms endpoint unavailable")
+        return {
+            "title": "Termos Carro Conectado",
+            "manifest": {"version": 3, "text": "Synthetic terms"},
+            "manifestVersion": "3",
+            "url": "https://example.test/terms",
+        }
+
+    def accept_carnet_terms(self, vin, *, manifest=None, manifest_version=None):
+        self.accept_terms_calls.append((vin, manifest, manifest_version))
+        return {}
+
+    def accept_owner_terms(self, vin, first_name, last_name):
+        self.owner_calls.append((vin, first_name, last_name))
+        return {}
+
+    def accept_privacy_terms(self, first_name, last_name):
+        self.privacy_calls.append((first_name, last_name))
+        return {}
+
+
+async def test_config_flow_accept_terms_step_creates_entry(hass):
+    fake = _FakeTermsClient()
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "9BWZZZ377VT004251",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "accept_terms"
+        assert result["description_placeholders"]["title"] == "Termos Carro Conectado"
+        assert result["description_placeholders"]["manifest_version"] == "3"
+        assert result["description_placeholders"]["vin"] == "9BWZZZ377VT004251"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                "accept_terms": True,
+                "first_name": "Ana",
+                "last_name": "Silva",
+            },
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_SESSION]["access_token"] == "test-access"
+    assert fake.accept_terms_calls == [
+        (
+            "9BWZZZ377VT004251",
+            {"version": 3, "text": "Synthetic terms"},
+            "3",
+        )
+    ]
+    assert fake.owner_calls == [("9BWZZZ377VT004251", "Ana", "Silva")]
+    assert fake.privacy_calls == [("Ana", "Silva")]
+    assert fake.closed is True
+
+
+async def test_config_flow_decline_terms_aborts(hass):
+    fake = _FakeTermsClient()
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "",
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "accept_terms"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"accept_terms": False, "first_name": "", "last_name": ""},
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "terms_declined"
+    assert fake.accept_terms_calls == []
+    assert fake.closed is True
+
+
+async def test_config_flow_terms_fetch_failure_shows_error_and_allows_retry(hass):
+    fake = _FakeTermsClient(fetch_error=True)
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "secret-password",
+                CONF_VIN: "",
+            },
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "accept_terms"
+        assert result["errors"] == {"base": "terms_unavailable"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"accept_terms": True, "first_name": "Ana", "last_name": "Silva"},
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert fake.accept_terms_calls == [("9BWZZZ377VT004251", None, None)]
+    assert fake.closed is True

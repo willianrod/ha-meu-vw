@@ -1,0 +1,249 @@
+{
+  "garage_item": {
+    "id": "core-vehicle-002",
+    "active": true,
+    "vin": "9BWZZZ376RT004252",
+    "vehicleModel": "T-Cross",
+    "vehicleVersionName": "Highline 250 TSI",
+    "vehicleVersionYear": 2024,
+    "vehicleVersionColor": "Deep Black",
+    "vehicleVersionCode": "TCROSS-HL-24",
+    "vehicleVersionEdition": "Highline",
+    "vehicleVersionId": 40124,
+    "licensePlate": "DEF4E56",
+    "mediaId": 123457,
+    "nickname": "T-Cross",
+    "orderProvisionDate": "2024-05-01",
+    "millage": 30120,
+    "hasCognitive": true,
+    "renavam": "00000000001",
+    "licenseDate": "2024-06-15"
+  },
+  "country_config": {
+    "vehicle": {
+      "id": "core-vehicle-002",
+      "active": true,
+      "vin": "9BWZZZ376RT004252",
+      "vehicleModel": "T-Cross",
+      "vehicleVersionName": "Highline 250 TSI",
+      "vehicleVersionYear": 2024,
+      "vehicleVersionColor": "Deep Black",
+      "vehicleVersionCode": "TCROSS-HL-24",
+      "vehicleVersionEdition": "Highline",
+      "vehicleVersionId": 40124,
+      "licensePlate": "DEF4E56",
+      "renavam": "00000000001",
+      "purchaseDate": "2024-06-10",
+      "licenseDate": "2024-06-15",
+      "orderProvisionDate": "2024-05-01",
+      "millage": 30120,
+      "mediaId": 123457,
+      "nickname": "T-Cross",
+      "hasCognitive": true,
+      "hasCarnet": true,
+      "isElectric": false,
+      "hasVwPlay": true,
+      "favoriteDealer": {
+        "localization": {
+          "region": "SP"
+        }
+      }
+    },
+    "modules": {
+      "carnet": true,
+      "vwplay": true,
+      "watson": true,
+      "telemetry": true,
+      "sob": true,
+      "vw_club": true,
+      "vw_service": true,
+      "co2_calculator": true,
+      "pending_documents": false,
+      "dealer": true,
+      "bank": false
+    },
+    "user": {
+      "email": "driver@example.test",
+      "firstName": "Test",
+      "lastName": "Driver"
+    },
+    "carnet": {
+      "status": 1,
+      "tosStatus": "TOS_ACCEPTED",
+      "associationStatus": "ASSOCIATION_VERIFIED",
+      "vehicle": {
+        "vin": "9BWZZZ376RT004252",
+        "vehicleId": "carnet-tcross-0002",
+        "stolenFlag": "N"
+      },
+      "roles": [
+        "SU"
+      ],
+      "privileges": {
+        "lockAndUnlockALL": {
+          "capabilityStatus": "AVAILABLE"
+        },
+        "remoteStartALL": {
+          "capabilityStatus": "UNAVAILABLE"
+        },
+        "honkAndFlashALL": {
+          "capabilityStatus": "AVAILABLE"
+        }
+      },
+      "subscription": {
+        "planId": "plan-connect-001",
+        "planName": "VW Club",
+        "status": "active"
+      },
+      "dataSubscription": {
+        "planId": "plan-data-001",
+        "status": "active"
+      },
+      "vehicleStatusData": {
+        "lockStatus": "LOCKED",
+        "exteriorStatus": {
+          "doorStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "trunk": "CLOSED",
+            "hood": "CLOSED"
+          },
+          "windowStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "sunRoof": "CLOSED"
+          }
+        },
+        "lastParkedLocation": {
+          "latitude": "-23.561100",
+          "longitude": "-46.641200",
+          "timestamp": "2026-12-22T11:59:30Z"
+        },
+        "location": {
+          "latitude": "-23.561100",
+          "longitude": "-46.641200",
+          "timestamp": "2026-12-22T11:58:00Z"
+        },
+        "timestamp": "2026-12-22T11:59:30Z",
+        "currentMileage": 30120,
+        "fuelConsumption": 12.4,
+        "powerStatus": {
+          "fuelPercentRemaining": 45,
+          "cruiseRange": 315
+        }
+      }
+    },
+    "telemetry": {
+      "status": 1,
+      "data": {
+        "odometer": "30120",
+        "fuellevel": "45",
+        "long_fuel_consumption": "12.4",
+        "bateryvoltage": "12.5",
+        "ethanolLevel": null,
+        "altitude": "760",
+        "device_id": "TELEM-DEVICE-001",
+        "battery_ok": "true",
+        "errors": "false",
+        "latitude": "-23.561100",
+        "longitude": "-46.641200",
+        "max_timestamp_bateryvoltage": "2026-12-22 11:55",
+        "max_timestamp_long_fuel_consumption": "2026-12-22 11:50",
+        "max_timestamp_location": "2026-12-22 11:58",
+        "max_timestamp_odometer": "2026-12-22 11:40",
+        "max_timestamp_fuellevel": "2026-12-22 11:45",
+        "max_timestamp_ethanolLevel": "2026-12-22 11:42",
+        "max_timestamp_warningids": "2026-12-22 11:30",
+        "fuelsystem_and_location_online": {
+          "event_name1": "fuelsystem_online",
+          "event_name2": "location_online",
+          "short_distance": "10.3 km",
+          "short_time": "1h45m",
+          "short_fuel_consumption": "8.3 km/l",
+          "altitude": "760",
+          "device_id": "TELEM-DEVICE-001",
+          "latitude": "-23.561100",
+          "longitude": "-46.641200",
+          "max_timestamp_location": "2026-12-22 11:58",
+          "max_timestamp_long_fuel_consumption": "2026-12-22 11:50"
+        },
+        "last_warnings": [
+          {
+            "alerta": "Amarelo",
+            "device_id": "TELEM-DEVICE-001",
+            "warningids": "101",
+            "title": "Revisão próxima",
+            "description": "Revisão programada em breve",
+            "timestamp": "2026-12-20 10:00"
+          }
+        ]
+      }
+    },
+    "sobConfig": {
+      "engineType": "1.0 TSI Flex",
+      "isElectricWithoutDsp": false
+    },
+    "metrics": {}
+  },
+  "carnet_status": {
+    "data": {
+      "lockStatus": "LOCKED",
+      "exteriorStatus": {
+        "doorStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "trunk": "CLOSED",
+          "hood": "CLOSED"
+        },
+        "windowStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "sunRoof": "CLOSED"
+        }
+      },
+      "lastParkedLocation": {
+        "latitude": "-23.561100",
+        "longitude": "-46.641200",
+        "timestamp": "2026-12-22T11:59:30Z"
+      },
+      "location": {
+        "latitude": "-23.561100",
+        "longitude": "-46.641200",
+        "timestamp": "2026-12-22T11:58:00Z"
+      },
+      "timestamp": "2026-12-22T11:59:30Z",
+      "currentMileage": 30120,
+      "fuelConsumption": 12.4,
+      "powerStatus": {
+        "fuelPercentRemaining": 45,
+        "cruiseRange": 315
+      }
+    }
+  },
+  "carnet_online": {
+    "status": "device.connected"
+  },
+  "carnet_latest_location": {
+    "data": {
+      "eventTimeStamp": "2026-12-22T11:58:00Z"
+    }
+  },
+  "carnet_refresh": {
+    "data": {
+      "correlationId": "11111111-2222-3333-4444-555555555555"
+    }
+  },
+  "carnet_history": {
+    "eventStatus": {
+      "responseOutcome": 1
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "vehicle": {
+    "id": "core-vehicle-1",
+    "vin": "9BWZZZ377VT004251",
+    "nickname": "Nivus",
+    "vehicleModel": "Nivus",
+    "vehicleVersionName": "Highline",
+    "vehicleVersionYear": 2025,
+    "licensePlate": "ABC1D23"
+  },
+  "modules": {
+    "carnet": true,
+    "vw_service": true
+  },
+  "user": {
+    "email": "driver@example.test",
+    "firstName": "Test",
+    "lastName": "Driver"
+  },
+  "carnet": {
+    "vehicle": {
+      "vin": "9BWZZZ377VT004251",
+      "vehicleId": "carnet-vehicle-42"
+    }
+  },
+  "telemetry": {
+    "status": 1,
+    "data": {
+      "odometer": "12345",
+      "fuellevel": "62",
+      "long_fuel_consumption": "13.2",
+      "bateryvoltage": "12.6",
+      "latitude": "-23.5505",
+      "longitude": "-46.6333",
+      "max_timestamp_location": "2026-12-21 08:58",
+      "last_warnings": [
+        {
+          "alerta": "Amarelo",
+          "title": "Revisão próxima",
+          "description": "Revisão programada em breve",
+          "timestamp": "2026-12-20 10:00"
+        },
+        {
+          "alerta": "Vermelho",
+          "description": "Pressão dos pneus baixa",
+          "timestamp": "2026-12-20 11:00"
+        }
+      ]
+    }
+  }
+}

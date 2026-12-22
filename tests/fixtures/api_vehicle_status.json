@@ -1,0 +1,33 @@
+{
+  "data": {
+    "lockStatus": "UNLOCKED",
+    "exteriorStatus": {
+      "doorStatus": {
+        "frontLeft": "CLOSED",
+        "frontRight": "CLOSED",
+        "rearLeft": "CLOSED",
+        "rearRight": "CLOSED",
+        "trunk": "OPEN",
+        "hood": "CLOSED"
+      },
+      "windowStatus": {
+        "frontLeft": "CLOSED",
+        "frontRight": "CLOSED",
+        "rearLeft": "CLOSED",
+        "rearRight": "CLOSED",
+        "sunRoof": "CLOSED"
+      }
+    },
+    "lastParkedLocation": {
+      "latitude": "-23.5610",
+      "longitude": "-46.6410",
+      "timestamp": "2026-12-21T11:59:30Z"
+    },
+    "location": {
+      "latitude": "-23.5000",
+      "longitude": "-46.5000",
+      "timestamp": "2026-12-21T10:00:00Z"
+    },
+    "timestamp": "2026-12-21T11:59:30Z"
+  }
+}

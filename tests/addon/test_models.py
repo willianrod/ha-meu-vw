@@ -1,0 +1,403 @@
+"""Tests for the normalized ICE vehicle state model."""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import UTC, datetime
+
+import pytest
+from vwlib.client import VehicleCommand
+from vwlib.models import (
+    StateValidationError,
+    VehicleState,
+    format_timestamp,
+    parse_timestamp,
+)
+
+
+def test_from_dict_fixture(sample_payload: dict) -> None:
+    state = VehicleState.from_dict(sample_payload)
+    assert state.vin == "VWMOCK00000000001"
+    assert state.captured_at == datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
+    assert state.odometer_km == 12345.6
+    assert state.fuel_level_percent == 62.0
+    assert state.fuel_consumption_kmpl == 13.2
+    assert state.battery_voltage == 12.6
+    assert state.doors_locked is True
+    assert state.doors_open == {
+        "frontLeft": False,
+        "frontRight": False,
+        "rearLeft": False,
+        "rearRight": False,
+        "trunk": False,
+        "hood": False,
+    }
+    assert state.windows_open == {
+        "frontLeft": False,
+        "frontRight": False,
+        "rearLeft": False,
+        "rearRight": False,
+        "sunRoof": False,
+    }
+    assert state.latitude == -23.5505
+    assert state.longitude == -46.6333
+    assert state.location_at == datetime(2026, 12, 21, 11, 58, tzinfo=UTC)
+    assert state.online is True
+    assert state.warnings == ("Service due soon",)
+    assert state.status_at == datetime(2026, 12, 21, 11, 59, 30, tzinfo=UTC)
+
+
+def test_roundtrip_dict_and_json(sample_payload: dict) -> None:
+    state = VehicleState.from_dict(sample_payload)
+    as_dict = state.to_dict()
+    assert as_dict["captured_at"] == "2026-12-21T12:00:00Z"
+    assert as_dict["location_at"] == "2026-12-21T11:58:00Z"
+    assert as_dict["status_at"] == "2026-12-21T11:59:30Z"
+    assert as_dict["warnings"] == ["Service due soon"]
+    assert as_dict["doors_open"]["trunk"] is False
+    for removed in ("soc_percent", "charging_state", "tire_pressure_bar"):
+        assert removed not in as_dict
+    # EV/hybrid fields exist as canonical nulls when not reported.
+    for ev_field in (
+        "battery_level_percent",
+        "range_km",
+        "electric_range_km",
+        "charging",
+        "plugged_in",
+        "charge_power_kw",
+        "charge_time_remaining_minutes",
+        "engine_running",
+    ):
+        assert as_dict[ev_field] is None
+    assert VehicleState.from_dict(as_dict) == state
+
+    text = state.to_json()
+    assert json.loads(text) == as_dict
+    assert VehicleState.from_dict(json.loads(text)) == state
+
+
+def test_location_payload(sample_payload: dict) -> None:
+    state = VehicleState.from_dict(sample_payload)
+    assert state.to_location_dict() == {"latitude": -23.5505, "longitude": -46.6333}
+
+    no_location = VehicleState.from_dict(
+        {"vin": "VW1", "captured_at": "2026-12-21T12:00:00Z", "latitude": 10.0}
+    )
+    assert no_location.to_location_dict() is None
+
+
+def test_accepts_upstream_ish_strings_and_warning_objects() -> None:
+    state = VehicleState.from_dict(
+        {
+            "vin": "VW1",
+            "captured_at": "2026-01-02T03:04:05+02:00",
+            "odometer_km": " 12345.6 ",
+            "fuel_level_percent": "62",
+            "fuel_consumption_kmpl": "13.2",
+            "battery_voltage": "12.6",
+            "doors_locked": "UNLOCKED",
+            "doors_open": {"frontLeft": "OPEN", "trunk": "CLOSED"},
+            "windows_open": {"sunRoof": "open", "frontLeft": "closed"},
+            "latitude": "-23.5505",
+            "longitude": "-46.6333",
+            "location_at": "2026-01-01T10:00:00Z",
+            "online": "offline",
+            "warnings": [
+                {"alert": "A1", "msgSubCategoryDesc": "Oil low"},
+                {"alert": "Check tyre"},
+                "plain warning",
+                {"alert": "ignored", "msgSubCategoryDesc": "   "},
+                {"alert": "", "msgSubCategoryDesc": ""},
+            ],
+            "status_at": "2026-01-02T01:00:00Z",
+        }
+    )
+    assert state.captured_at == datetime(2026, 1, 2, 1, 4, 5, tzinfo=UTC)
+    assert state.odometer_km == 12345.6
+    assert state.fuel_level_percent == 62.0
+    assert state.fuel_consumption_kmpl == 13.2
+    assert state.battery_voltage == 12.6
+    assert state.doors_locked is False
+    assert state.doors_open == {"frontLeft": True, "trunk": False}
+    assert state.windows_open == {"sunRoof": True, "frontLeft": False}
+    assert state.latitude == -23.5505
+    assert state.longitude == -46.6333
+    assert state.location_at == datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
+    assert state.online is False
+    assert state.warnings == ("Oil low", "Check tyre", "plain warning", "ignored")
+    assert state.status_at == datetime(2026, 1, 2, 1, 0, tzinfo=UTC)
+
+
+def test_lock_and_online_string_variants() -> None:
+    base = {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z"}
+    for raw, expected in (
+        ("LOCKED", True),
+        ("locked", True),
+        ("true", True),
+        (True, True),
+        ("UNLOCKED", False),
+        ("unlock", False),
+        ("false", False),
+        (False, False),
+        ("", None),
+        (None, None),
+    ):
+        assert VehicleState.from_dict({**base, "doors_locked": raw}).doors_locked is expected
+    for raw, expected in (
+        ("ONLINE", True),
+        ("online", True),
+        ("1", True),
+        (True, True),
+        ("OFFLINE", False),
+        ("offline", False),
+        ("0", False),
+        (False, False),
+        ("", None),
+        (None, None),
+    ):
+        assert VehicleState.from_dict({**base, "online": raw}).online is expected
+
+
+def test_blank_strings_and_nulls_become_missing_values() -> None:
+    state = VehicleState.from_dict(
+        {
+            "vin": "VW1",
+            "captured_at": "2026-01-02T03:04:05+02:00",
+            "odometer_km": "",
+            "fuel_level_percent": "   ",
+            "latitude": None,
+            "location_at": "  ",
+            "status_at": "",
+            "warnings": "single warning",
+        }
+    )
+    assert state.odometer_km is None
+    assert state.fuel_level_percent is None
+    assert state.fuel_consumption_kmpl is None
+    assert state.battery_voltage is None
+    assert state.location_at is None
+    assert state.status_at is None
+    assert state.warnings == ("single warning",)
+
+    empty = VehicleState.from_dict(
+        {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "warnings": None}
+    )
+    assert empty.warnings == ()
+    assert empty.doors_open == {}
+    assert empty.windows_open == {}
+    assert empty.doors_locked is None
+    assert empty.online is None
+
+
+def test_unknown_keys_are_ignored(sample_payload: dict) -> None:
+    payload = dict(sample_payload)
+    payload["future_field"] = {"anything": 1}
+    payload["soc_percent"] = 99.0
+    state = VehicleState.from_dict(payload)
+    assert "future_field" not in state.to_dict()
+    assert "soc_percent" not in state.to_dict()
+
+
+@pytest.mark.parametrize(
+    "payload, match",
+    [
+        ({}, "vin"),
+        ({"vin": "  ", "captured_at": "2026-01-01T00:00:00Z"}, "vin"),
+        ({"vin": "VW1"}, "captured_at"),
+        ({"vin": "VW1", "captured_at": "not-a-date"}, "captured_at"),
+        ({"vin": "VW1", "captured_at": "2026-01-01T00:00:00"}, "timezone"),
+        ({"vin": "VW1", "captured_at": 123}, "captured_at"),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "location_at": "bad"},
+            "location_at",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "status_at": "bad"},
+            "status_at",
+        ),
+        (
+            {
+                "vin": "VW1",
+                "captured_at": "2026-01-01T00:00:00Z",
+                "status_at": "2026-01-01T00:00:00",
+            },
+            "status_at",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "odometer_km": True},
+            "odometer_km",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "odometer_km": "far"},
+            "odometer_km",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "odometer_km": -1},
+            "odometer_km",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "fuel_level_percent": -1},
+            "fuel_level_percent",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "fuel_level_percent": 100.1},
+            "fuel_level_percent",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "fuel_consumption_kmpl": -0.1},
+            "fuel_consumption_kmpl",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "battery_voltage": -12},
+            "battery_voltage",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "battery_voltage": "inf"},
+            "finite",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "latitude": 91},
+            "latitude",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "latitude": -91},
+            "latitude",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "longitude": 181},
+            "longitude",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "longitude": -181},
+            "longitude",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "doors_locked": "ajar"},
+            "doors_locked",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "online": "sleeping"},
+            "online",
+        ),
+        (
+            {
+                "vin": "VW1",
+                "captured_at": "2026-01-01T00:00:00Z",
+                "doors_open": ["frontLeft"],
+            },
+            "doors_open",
+        ),
+        (
+            {
+                "vin": "VW1",
+                "captured_at": "2026-01-01T00:00:00Z",
+                "doors_open": {"": "OPEN"},
+            },
+            "doors_open",
+        ),
+        (
+            {
+                "vin": "VW1",
+                "captured_at": "2026-01-01T00:00:00Z",
+                "doors_open": {"frontLeft": "half"},
+            },
+            "doors_open.frontLeft",
+        ),
+        (
+            {
+                "vin": "VW1",
+                "captured_at": "2026-01-01T00:00:00Z",
+                "windows_open": {"sunRoof": 1},
+            },
+            "windows_open.sunRoof",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "warnings": 5},
+            "warnings",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "warnings": {"alert": "x"}},
+            "warnings",
+        ),
+        (
+            {"vin": "VW1", "captured_at": "2026-01-01T00:00:00Z", "warnings": [123]},
+            "warnings",
+        ),
+    ],
+)
+def test_from_dict_validation_errors(payload: dict, match: str) -> None:
+    with pytest.raises(StateValidationError, match=match):
+        VehicleState.from_dict(payload)
+
+
+def test_non_mapping_payload_rejected() -> None:
+    with pytest.raises(StateValidationError, match="must be an object"):
+        VehicleState.from_dict([])  # type: ignore[arg-type]
+
+
+def test_direct_constructor_validation(fixed_clock) -> None:
+    with pytest.raises(StateValidationError, match="vin"):
+        VehicleState(vin=" ", captured_at=fixed_clock())
+    with pytest.raises(StateValidationError, match="timestamp"):
+        VehicleState(vin="VW1", captured_at=datetime(2026, 1, 1, 0, 0, 0))
+    with pytest.raises(StateValidationError, match="warnings"):
+        VehicleState(vin="VW1", captured_at=fixed_clock(), warnings=["not", "a", "tuple"])  # type: ignore[arg-type]
+    with pytest.raises(StateValidationError, match="fuel_level_percent"):
+        VehicleState(vin="VW1", captured_at=fixed_clock(), fuel_level_percent=150.0)
+    with pytest.raises(StateValidationError, match="doors_open"):
+        VehicleState(vin="VW1", captured_at=fixed_clock(), doors_open={"frontLeft": "yes"})  # type: ignore[dict-item]
+    with pytest.raises(StateValidationError, match="doors_locked"):
+        VehicleState(vin="VW1", captured_at=fixed_clock(), doors_locked="LOCKED")  # type: ignore[arg-type]
+    with pytest.raises(StateValidationError, match="finite"):
+        VehicleState(vin="VW1", captured_at=fixed_clock(), odometer_km=math.inf)
+
+
+def test_timestamp_helpers() -> None:
+    moment = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
+    assert format_timestamp(moment) == "2026-12-21T12:00:00Z"
+    with pytest.raises(StateValidationError):
+        format_timestamp(datetime(2026, 12, 21, 12, 0, 0))
+    assert parse_timestamp("2026-12-21T12:00:00Z") == moment
+    assert parse_timestamp("2026-12-21T12:00:00z") == moment
+    assert parse_timestamp(moment) == moment
+    with pytest.raises(StateValidationError):
+        parse_timestamp("")
+    with pytest.raises(StateValidationError):
+        parse_timestamp(None)
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        ("LOCK", VehicleCommand.LOCK),
+        ("lock", VehicleCommand.LOCK),
+        (" UNLOCK ", VehicleCommand.UNLOCK),
+        ("unlock", VehicleCommand.UNLOCK),
+    ],
+)
+def test_vehicle_command_from_mqtt_payload(payload: str, expected: VehicleCommand) -> None:
+    assert VehicleCommand.from_mqtt_payload(payload) is expected
+
+
+@pytest.mark.parametrize(
+    "payload, expected",
+    [
+        ("HONK", VehicleCommand.HONK),
+        ("flash", VehicleCommand.FLASH),
+        ("HONK_FLASH", VehicleCommand.HONK_FLASH),
+        ("honkflash", VehicleCommand.HONK_FLASH),
+        ("ENGINE_START", VehicleCommand.ENGINE_START),
+        ("start", VehicleCommand.ENGINE_START),
+        ("ENGINE_STOP", VehicleCommand.ENGINE_STOP),
+        ("stop engine", VehicleCommand.ENGINE_STOP),
+    ],
+)
+def test_vehicle_command_extra_payloads(payload: str, expected: VehicleCommand) -> None:
+    assert VehicleCommand.from_mqtt_payload(payload) is expected
+
+
+@pytest.mark.parametrize("payload", ["", "open", "LOCKED", "BEEP"])
+def test_vehicle_command_rejects_unknown_payload(payload: str) -> None:
+    with pytest.raises(ValueError, match="LOCK, UNLOCK"):
+        VehicleCommand.from_mqtt_payload(payload)

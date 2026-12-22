@@ -1,0 +1,226 @@
+{
+  "garage_item": {
+    "id": "core-vehicle-005",
+    "active": true,
+    "vin": "9BWZZZ373ST004255",
+    "vehicleModel": "ID.4",
+    "vehicleVersionName": "Pro 82 kWh",
+    "vehicleVersionYear": 2025,
+    "vehicleVersionColor": "Moonstone Gray",
+    "vehicleVersionCode": "ID4-PRO-25",
+    "vehicleVersionEdition": "Pro",
+    "vehicleVersionId": 40127,
+    "licensePlate": "MNO5P67",
+    "mediaId": 123460,
+    "nickname": "ID.4",
+    "orderProvisionDate": "2024-12-01",
+    "millage": 6420,
+    "hasCognitive": true,
+    "renavam": "00000000004",
+    "licenseDate": "2025-01-17"
+  },
+  "country_config": {
+    "vehicle": {
+      "id": "core-vehicle-005",
+      "active": true,
+      "vin": "9BWZZZ373ST004255",
+      "vehicleModel": "ID.4",
+      "vehicleVersionName": "Pro 82 kWh",
+      "vehicleVersionYear": 2025,
+      "vehicleVersionColor": "Moonstone Gray",
+      "vehicleVersionCode": "ID4-PRO-25",
+      "vehicleVersionEdition": "Pro",
+      "vehicleVersionId": 40127,
+      "licensePlate": "MNO5P67",
+      "renavam": "00000000004",
+      "purchaseDate": "2025-01-12",
+      "licenseDate": "2025-01-17",
+      "orderProvisionDate": "2024-12-01",
+      "millage": 6420,
+      "mediaId": 123460,
+      "nickname": "ID.4",
+      "hasCognitive": true,
+      "hasCarnet": true,
+      "isElectric": true,
+      "hasVwPlay": true,
+      "favoriteDealer": {
+        "localization": {
+          "region": "SP"
+        }
+      }
+    },
+    "modules": {
+      "carnet": true,
+      "vwplay": true,
+      "watson": true,
+      "telemetry": true,
+      "sob": true,
+      "vw_club": true,
+      "vw_service": true,
+      "co2_calculator": true,
+      "pending_documents": false,
+      "dealer": true,
+      "bank": false
+    },
+    "user": {
+      "email": "driver@example.test",
+      "firstName": "Test",
+      "lastName": "Driver"
+    },
+    "carnet": {
+      "status": 1,
+      "tosStatus": "TOS_ACCEPTED",
+      "associationStatus": "ASSOCIATION_VERIFIED",
+      "vehicle": {
+        "vin": "9BWZZZ373ST004255",
+        "vehicleId": "carnet-id4-0005",
+        "stolenFlag": "N"
+      },
+      "roles": [
+        "SU"
+      ],
+      "privileges": {
+        "lockAndUnlockALL": {
+          "capabilityStatus": "AVAILABLE"
+        },
+        "remoteStartALL": {
+          "capabilityStatus": "UNAVAILABLE"
+        },
+        "honkAndFlashALL": {
+          "capabilityStatus": "AVAILABLE"
+        }
+      },
+      "subscription": {
+        "planId": "plan-connect-001",
+        "planName": "VW Club",
+        "status": "active"
+      },
+      "dataSubscription": {
+        "planId": "plan-data-001",
+        "status": "active"
+      },
+      "vehicleStatusData": {
+        "lockStatus": "LOCKED",
+        "exteriorStatus": {
+          "doorStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "trunk": "CLOSED",
+            "hood": "CLOSED"
+          },
+          "windowStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "sunRoof": "UNSUPPORTED"
+          }
+        },
+        "lastParkedLocation": {
+          "latitude": "-23.550520",
+          "longitude": "-46.633308",
+          "timestamp": "2026-12-22T11:59:30Z"
+        },
+        "location": {
+          "latitude": "-23.550520",
+          "longitude": "-46.633308",
+          "timestamp": "2026-12-22T11:58:00Z"
+        },
+        "timestamp": "2026-12-22T11:59:30Z",
+        "currentMileage": 6420
+      }
+    },
+    "telemetry": {
+      "status": 0,
+      "data": null
+    },
+    "sobConfig": {
+      "engineType": "ELECTRIC",
+      "isElectricWithoutDsp": true
+    },
+    "metrics": {}
+  },
+  "carnet_status": {
+    "data": {
+      "lockStatus": "LOCKED",
+      "exteriorStatus": {
+        "doorStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "trunk": "CLOSED",
+          "hood": "CLOSED"
+        },
+        "windowStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "sunRoof": "UNSUPPORTED"
+        }
+      },
+      "lastParkedLocation": {
+        "latitude": "-23.550520",
+        "longitude": "-46.633308",
+        "timestamp": "2026-12-22T11:59:30Z"
+      },
+      "location": {
+        "latitude": "-23.550520",
+        "longitude": "-46.633308",
+        "timestamp": "2026-12-22T11:58:00Z"
+      },
+      "timestamp": "2026-12-22T11:59:30Z",
+      "currentMileage": 6420
+    }
+  },
+  "carnet_online": {
+    "status": "device.connected"
+  },
+  "carnet_latest_location": {
+    "data": {
+      "eventTimeStamp": "2026-12-22T11:58:00Z"
+    }
+  },
+  "carnet_refresh": {
+    "data": {
+      "correlationId": "11111111-2222-3333-4444-555555555555"
+    }
+  },
+  "carnet_history": {
+    "eventStatus": {
+      "responseOutcome": 1
+    }
+  },
+  "_speculative_ev_extension": {
+    "note": "NOT observed in APK 52.5.0 or 60.6.4. Constructed placeholders to exercise future EV support; do not treat as upstream keys.",
+    "status_fields": {
+      "batteryLevelPercent": 76,
+      "chargingStatus": "NOT_CHARGING",
+      "plugConnected": false,
+      "electricRangeKm": 312,
+      "chargeTargetPercent": 80
+    },
+    "telemetry_fields": {
+      "batteryLevelPercent": 76,
+      "charging": false,
+      "electricRangeKm": 312
+    },
+    "commands": {
+      "startCharging": {
+        "supported": false,
+        "endpoint": "UNKNOWN"
+      },
+      "stopCharging": {
+        "supported": false,
+        "endpoint": "UNKNOWN"
+      },
+      "preconditioning": {
+        "supported": false,
+        "endpoint": "UNKNOWN"
+      }
+    }
+  }
+}

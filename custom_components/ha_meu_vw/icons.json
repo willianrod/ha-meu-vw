@@ -1,0 +1,11 @@
+{
+  "services": {
+    "lock": {"service": "mdi:lock"},
+    "unlock": {"service": "mdi:lock-open"},
+    "honk": {"service": "mdi:bullhorn"},
+    "flash": {"service": "mdi:car-light-high"},
+    "engine_start": {"service": "mdi:engine"},
+    "engine_stop": {"service": "mdi:engine-off"},
+    "refresh": {"service": "mdi:refresh"}
+  }
+}

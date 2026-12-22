@@ -1,0 +1,20 @@
+{
+  "domain": "ha_meu_vw",
+  "name": "Meu VW",
+  "categories": [
+    "vehicles_transport.cars_evs"
+  ],
+  "codeowners": [
+    "@willianrod"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
+  "documentation": "https://github.com/willianrod/ha-meu-vw",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/willianrod/ha-meu-vw/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

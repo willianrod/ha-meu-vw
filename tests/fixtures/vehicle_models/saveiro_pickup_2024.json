@@ -1,0 +1,207 @@
+{
+  "garage_item": {
+    "id": "core-vehicle-004",
+    "active": true,
+    "vin": "9BWZZZ374RT004254",
+    "vehicleModel": "Saveiro",
+    "vehicleVersionName": "Cross 1.6 Flex",
+    "vehicleVersionYear": 2024,
+    "vehicleVersionColor": "Silver",
+    "vehicleVersionCode": "SAVEIRO-CROSS-24",
+    "vehicleVersionEdition": "Cross",
+    "vehicleVersionId": 40126,
+    "licensePlate": "JKL2M34",
+    "mediaId": 123459,
+    "nickname": "Saveiro",
+    "orderProvisionDate": "2024-01-01",
+    "millage": 42210,
+    "hasCognitive": false,
+    "renavam": "00000000003",
+    "licenseDate": "2024-02-10"
+  },
+  "country_config": {
+    "vehicle": {
+      "id": "core-vehicle-004",
+      "active": true,
+      "vin": "9BWZZZ374RT004254",
+      "vehicleModel": "Saveiro",
+      "vehicleVersionName": "Cross 1.6 Flex",
+      "vehicleVersionYear": 2024,
+      "vehicleVersionColor": "Silver",
+      "vehicleVersionCode": "SAVEIRO-CROSS-24",
+      "vehicleVersionEdition": "Cross",
+      "vehicleVersionId": 40126,
+      "licensePlate": "JKL2M34",
+      "renavam": "00000000003",
+      "purchaseDate": "2024-02-05",
+      "licenseDate": "2024-02-10",
+      "orderProvisionDate": "2024-01-01",
+      "millage": 42210,
+      "mediaId": 123459,
+      "nickname": "Saveiro",
+      "hasCognitive": false,
+      "hasCarnet": true,
+      "isElectric": false,
+      "hasVwPlay": false,
+      "favoriteDealer": {
+        "localization": {
+          "region": "SP"
+        }
+      }
+    },
+    "modules": {
+      "carnet": true,
+      "vwplay": false,
+      "watson": false,
+      "telemetry": false,
+      "sob": true,
+      "vw_club": true,
+      "vw_service": true,
+      "co2_calculator": true,
+      "pending_documents": false,
+      "dealer": true,
+      "bank": false
+    },
+    "user": {
+      "email": "driver@example.test",
+      "firstName": "Test",
+      "lastName": "Driver"
+    },
+    "carnet": {
+      "status": 1,
+      "tosStatus": "TOS_ACCEPTED",
+      "associationStatus": "ASSOCIATION_VERIFIED",
+      "vehicle": {
+        "vin": "9BWZZZ374RT004254",
+        "vehicleId": "carnet-saveiro-0004",
+        "stolenFlag": "N"
+      },
+      "roles": [
+        "SU"
+      ],
+      "privileges": {
+        "lockAndUnlockALL": {
+          "capabilityStatus": "AVAILABLE"
+        },
+        "remoteStartALL": {
+          "capabilityStatus": "UNAVAILABLE"
+        },
+        "honkAndFlashALL": {
+          "capabilityStatus": "AVAILABLE"
+        }
+      },
+      "subscription": {
+        "planId": "plan-connect-001",
+        "planName": "VW Club",
+        "status": "active"
+      },
+      "dataSubscription": {
+        "planId": null,
+        "status": "inactive"
+      },
+      "vehicleStatusData": {
+        "lockStatus": "LOCKED",
+        "exteriorStatus": {
+          "doorStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "trunk": "CLOSED",
+            "hood": "CLOSED"
+          },
+          "windowStatus": {
+            "frontLeft": "CLOSED",
+            "frontRight": "CLOSED",
+            "rearLeft": "CLOSED",
+            "rearRight": "CLOSED",
+            "sunRoof": "UNSUPPORTED"
+          }
+        },
+        "lastParkedLocation": {
+          "latitude": "-23.550520",
+          "longitude": "-46.633308",
+          "timestamp": "2026-12-22T11:59:30Z"
+        },
+        "location": {
+          "latitude": "-23.550520",
+          "longitude": "-46.633308",
+          "timestamp": "2026-12-22T11:58:00Z"
+        },
+        "timestamp": "2026-12-22T11:59:30Z",
+        "currentMileage": 42210,
+        "fuelConsumption": 10.1,
+        "powerStatus": {
+          "fuelPercentRemaining": 38,
+          "cruiseRange": 266
+        }
+      }
+    },
+    "telemetry": {
+      "status": 0,
+      "data": null
+    },
+    "sobConfig": {
+      "engineType": "1.0 TSI Flex",
+      "isElectricWithoutDsp": false
+    },
+    "metrics": {}
+  },
+  "carnet_status": {
+    "data": {
+      "lockStatus": "LOCKED",
+      "exteriorStatus": {
+        "doorStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "trunk": "CLOSED",
+          "hood": "CLOSED"
+        },
+        "windowStatus": {
+          "frontLeft": "CLOSED",
+          "frontRight": "CLOSED",
+          "rearLeft": "CLOSED",
+          "rearRight": "CLOSED",
+          "sunRoof": "UNSUPPORTED"
+        }
+      },
+      "lastParkedLocation": {
+        "latitude": "-23.550520",
+        "longitude": "-46.633308",
+        "timestamp": "2026-12-22T11:59:30Z"
+      },
+      "location": {
+        "latitude": "-23.550520",
+        "longitude": "-46.633308",
+        "timestamp": "2026-12-22T11:58:00Z"
+      },
+      "timestamp": "2026-12-22T11:59:30Z",
+      "currentMileage": 42210,
+      "fuelConsumption": 10.1,
+      "powerStatus": {
+        "fuelPercentRemaining": 38,
+        "cruiseRange": 266
+      }
+    }
+  },
+  "carnet_online": {
+    "status": "device.connected"
+  },
+  "carnet_latest_location": {
+    "data": {
+      "eventTimeStamp": "2026-12-22T11:58:00Z"
+    }
+  },
+  "carnet_refresh": {
+    "data": {
+      "correlationId": "11111111-2222-3333-4444-555555555555"
+    }
+  },
+  "carnet_history": {
+    "eventStatus": {
+      "responseOutcome": 1
+    }
+  }
+}

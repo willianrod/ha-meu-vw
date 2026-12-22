@@ -1,0 +1,295 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar Meu VW",
+        "description": "Use uma conta Meu VW (Brasil), um refresh token ou o modo de demonstração offline.",
+        "data": {
+          "mock": "Modo demonstração (sem conta Meu VW, veículo offline)",
+          "username": "E-mail Meu VW",
+          "password": "Senha Meu VW",
+          "session_token": "Refresh token (opcional, dispensa login por senha)",
+          "region": "Região",
+          "vin": "Filtrar por VIN (opcional)",
+          "enable_commands": "Habilitar comandos remotos (trava/destrava, buzina/luzes, motor)"
+        },
+        "data_description": {
+          "mock": "Cria um veículo de demonstração determinístico, sem credenciais nem chamadas de rede.",
+          "username": "E-mail usado no aplicativo oficial Meu VW.",
+          "password": "Deixe em branco se informar um refresh token acima.",
+          "session_token": "Refresh token opcional do aplicativo oficial; use se páginas interativas do VW ID/MFA bloquearem o login por senha.",
+          "region": "Apenas Brasil (BR) é suportado pela API Meu VW pesquisada.",
+          "vin": "Deixe em branco para importar todos os veículos da conta.",
+          "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis."
+        }
+      },
+      "interactive": {
+        "title": "Verificação do VW ID",
+        "description": "Conclua a etapa solicitada do VW ID. Página: {title}. {message} Endereço da página: {url}. Campos: {fields}.",
+        "data": {
+          "email": "E-mail",
+          "password": "Senha",
+          "code": "Código de verificação",
+          "otp": "Código de uso único",
+          "verification_code": "Código de verificação",
+          "mfa_code": "Código MFA",
+          "accept_terms": "Aceitar termos"
+        }
+      },
+      "manual_auth": {
+        "title": "Verificação manual do VW ID",
+        "description": "O VW ID exige interação manual. Página: {title}. {message} Endereço da página: {url}. {instructions}",
+        "data": {
+          "session_token": "Refresh token do aplicativo oficial"
+        },
+        "data_description": {
+          "session_token": "Cole um refresh token copiado do aplicativo oficial Meu VW após concluir a verificação por lá."
+        }
+      },
+      "accept_terms": {
+        "title": "Aceitar termos do Carro Conectado",
+        "description": "O veículo {vin} exige aceitar os termos do Carro Conectado. Termos: {title}. {summary} Endereço dos termos: {url}. Versão do manifesto: {manifest_version}. Aceite os termos abaixo para continuar.",
+        "data": {
+          "accept_terms": "Aceito os termos do Carro Conectado",
+          "first_name": "Nome (opcional)",
+          "last_name": "Sobrenome (opcional)"
+        },
+        "data_description": {
+          "accept_terms": "Obrigatório para usar os serviços remotos do Carro Conectado.",
+          "first_name": "Usado para cadastro de proprietário e privacidade quando a associação não está verificada.",
+          "last_name": "Usado para cadastro de proprietário e privacidade quando a associação não está verificada."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reautenticar Meu VW",
+        "description": "Informe uma nova senha ou refresh token para {name}.",
+        "data": {
+          "username": "E-mail Meu VW",
+          "password": "Senha Meu VW",
+          "session_token": "Refresh token (opcional)"
+        }
+      }
+    },
+    "error": {
+      "credentials_required": "Informe e-mail e senha, ou um refresh token.",
+      "invalid_auth": "O VW rejeitou as credenciais ou exige uma etapa interativa (veja os logs).",
+      "cannot_connect": "Não foi possível acessar a API Meu VW.",
+      "no_vehicles": "O login funcionou, mas nenhum veículo foi retornado para a conta.",
+      "terms_unavailable": "Não foi possível carregar os termos do Carro Conectado. Tente novamente ou use o refresh token como alternativa.",
+      "terms_accept_failed": "Não foi possível aceitar os termos do Carro Conectado; tente novamente.",
+      "unknown": "Erro inesperado; verifique os logs do Home Assistant."
+    },
+    "abort": {
+      "already_configured": "Esta conta Meu VW ou VIN já está configurada.",
+      "reauth_successful": "Reautenticação concluída com sucesso.",
+      "reauth_failed": "Falha na reautenticação.",
+      "interactive_failed": "O login do VW ID não pôde continuar. Tente novamente ou cole um refresh token.",
+      "terms_declined": "Os termos do Carro Conectado não foram aceitos, então a integração não foi adicionada."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opções do Meu VW",
+        "description": "Intervalo de atualização, seleção de veículo e comandos remotos.",
+        "data": {
+          "poll_interval": "Intervalo de atualização (segundos)",
+          "vin": "Importar somente este VIN (em branco = todos)",
+          "spin": "SPIN (partida/parada remota do motor)",
+          "enable_commands": "Habilitar comandos remotos"
+        },
+        "data_description": {
+          "poll_interval": "Segundos entre consultas à API (60-3600). Consultas mais frequentes que 5 minutos podem atingir limites do VW.",
+          "spin": "PIN de segurança opcional usado pelo motor. Fica salvo na entrada e é omitido nos diagnósticos.",
+          "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "odometer": {
+        "name": "Odômetro"
+      },
+      "battery_voltage": {
+        "name": "Tensão da bateria 12 V"
+      },
+      "fuel_level": {
+        "name": "Nível de combustível"
+      },
+      "fuel_consumption": {
+        "name": "Consumo de combustível"
+      },
+      "battery_level": {
+        "name": "Carga da bateria de tração"
+      },
+      "range": {
+        "name": "Autonomia"
+      },
+      "electric_range": {
+        "name": "Autonomia elétrica"
+      },
+      "charge_power": {
+        "name": "Potência de recarga"
+      },
+      "charge_time_remaining": {
+        "name": "Tempo restante de recarga"
+      },
+      "warnings": {
+        "name": "Avisos"
+      }
+    },
+    "binary_sensor": {
+      "doors_open": {
+        "name": "Portas abertas"
+      },
+      "windows_open": {
+        "name": "Vidros abertos"
+      },
+      "online": {
+        "name": "Online"
+      },
+      "charging": {
+        "name": "Carregando"
+      },
+      "plugged_in": {
+        "name": "Conectado ao carregador"
+      },
+      "engine_running": {
+        "name": "Motor ligado"
+      }
+    },
+    "lock": {
+      "central_lock": {
+        "name": "Trava central"
+      }
+    },
+    "device_tracker": {
+      "location": {
+        "name": "Localização"
+      }
+    },
+    "button": {
+      "honk": {
+        "name": "Buzinar e piscar"
+      },
+      "flash": {
+        "name": "Piscar faróis"
+      },
+      "engine_start": {
+        "name": "Ligar motor"
+      },
+      "engine_stop": {
+        "name": "Desligar motor"
+      }
+    }
+  },
+  "services": {
+    "lock": {
+      "name": "Travar",
+      "description": "Trava as portas de um veículo Meu VW.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        }
+      }
+    },
+    "unlock": {
+      "name": "Destravar",
+      "description": "Destrava as portas de um veículo Meu VW.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        }
+      }
+    },
+    "honk": {
+      "name": "Buzinar e piscar",
+      "description": "Aciona a buzina e pisca os faróis de um veículo Meu VW.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        }
+      }
+    },
+    "flash": {
+      "name": "Piscar faróis",
+      "description": "Pisca os faróis de um veículo Meu VW.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        }
+      }
+    },
+    "engine_start": {
+      "name": "Ligar motor",
+      "description": "Liga o motor de um veículo Meu VW compatível.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        },
+        "spin": {
+          "name": "SPIN",
+          "description": "SPIN opcional; usa o SPIN configurado por padrão."
+        }
+      }
+    },
+    "engine_stop": {
+      "name": "Desligar motor",
+      "description": "Desliga o motor de um veículo Meu VW compatível.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN do veículo. Opcional quando há apenas um veículo."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        },
+        "spin": {
+          "name": "SPIN",
+          "description": "SPIN opcional; usa o SPIN configurado por padrão."
+        }
+      }
+    },
+    "refresh": {
+      "name": "Atualizar",
+      "description": "Solicita uma atualização imediata dos dados do Meu VW.",
+      "fields": {
+        "vin": {
+          "name": "VIN",
+          "description": "VIN opcional; omita para atualizar todos os veículos."
+        },
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Entidade Meu VW opcional que identifica o veículo."
+        }
+      }
+    }
+  }
+}

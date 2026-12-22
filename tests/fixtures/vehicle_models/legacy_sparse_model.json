@@ -1,0 +1,77 @@
+{
+  "garage_item": {
+    "id": "core-vehicle-007",
+    "active": true,
+    "vin": "9BWZZZ369KT004257",
+    "vehicleModel": "Gol",
+    "vehicleVersionName": "Comfortline 1.0",
+    "vehicleVersionYear": 2019,
+    "vehicleVersionColor": "White",
+    "vehicleVersionCode": "GOL-COMF-19",
+    "vehicleVersionEdition": "Comfortline",
+    "vehicleVersionId": 40129,
+    "licensePlate": "TUV1W23",
+    "mediaId": 123462,
+    "nickname": "Gol",
+    "orderProvisionDate": "2019-07-01",
+    "millage": 98430,
+    "hasCognitive": false,
+    "renavam": "00000000006",
+    "licenseDate": "2019-08-15"
+  },
+  "country_config": {
+    "vehicle": {
+      "id": "core-vehicle-007",
+      "active": true,
+      "vin": "9BWZZZ369KT004257",
+      "vehicleModel": "Gol",
+      "vehicleVersionName": "Comfortline 1.0",
+      "vehicleVersionYear": 2019,
+      "vehicleVersionColor": "White",
+      "vehicleVersionCode": "GOL-COMF-19",
+      "vehicleVersionEdition": "Comfortline",
+      "vehicleVersionId": 40129,
+      "licensePlate": "TUV1W23",
+      "renavam": "00000000006",
+      "purchaseDate": "2019-08-10",
+      "licenseDate": "2019-08-15",
+      "orderProvisionDate": "2019-07-01",
+      "millage": 98430,
+      "mediaId": 123462,
+      "nickname": "Gol",
+      "hasCognitive": false,
+      "hasCarnet": false,
+      "isElectric": false,
+      "hasVwPlay": false,
+      "favoriteDealer": null
+    },
+    "modules": {
+      "carnet": false,
+      "vwplay": false,
+      "watson": false,
+      "telemetry": false,
+      "sob": false,
+      "vw_club": false,
+      "vw_service": false,
+      "co2_calculator": false,
+      "pending_documents": false
+    },
+    "user": {
+      "email": "driver@example.test",
+      "firstName": "Test",
+      "lastName": "Driver"
+    },
+    "carnet": null,
+    "telemetry": {
+      "status": 0,
+      "data": null
+    },
+    "sobConfig": {},
+    "metrics": {}
+  },
+  "carnet_status": null,
+  "carnet_online": null,
+  "carnet_latest_location": null,
+  "carnet_refresh": null,
+  "carnet_history": null
+}

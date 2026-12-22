@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Verification error</title>
+</head>
+<body>
+  <h1>Verification failed</h1>
+  <div class="error" role="alert">Invalid verification code</div>
+  <form id="otpForm" method="POST"
+        action="/signin-service/v1/98a2cbe5-4f0e-4917-991f-78ffa7e07d00@apps_vw-dilab_com/login/otp">
+    <input type="hidden" name="_csrf" value="synthetic-otp-csrf"/>
+    <label for="otp">Código de verificação</label>
+    <input id="otp" name="otp" type="text" required="required"/>
+  </form>
+</body>
+</html>

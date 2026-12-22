@@ -1,0 +1,12 @@
+[
+  {
+    "id": "core-vehicle-1",
+    "active": true,
+    "vin": "9BWZZZ377VT004251",
+    "vehicleModel": "Nivus",
+    "vehicleVersionName": "Highline",
+    "nickname": "Nivus",
+    "licensePlate": "ABC1D23",
+    "vehicleVersionYear": 2025
+  }
+]
