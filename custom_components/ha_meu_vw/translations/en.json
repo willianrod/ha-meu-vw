@@ -214,6 +214,11 @@
         "name": "Location"
       }
     },
+    "image": {
+      "vehicle_status": {
+        "name": "Vehicle status image"
+      }
+    },
     "button": {
       "honk": {
         "name": "Honk + flash lights"

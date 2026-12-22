@@ -34,6 +34,7 @@ PLATFORMS: list[str] = [
     "lock",
     "device_tracker",
     "button",
+    "image",
 ]
 
 ATTR_VIN = "vin"

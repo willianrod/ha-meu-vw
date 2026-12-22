@@ -1,0 +1,62 @@
+{
+  "nivus": {
+    "width": 573,
+    "height": 640,
+    "source_bbox": [
+      274,
+      279,
+      1957,
+      2160
+    ]
+  },
+  "tcross": {
+    "width": 640,
+    "height": 558,
+    "source_bbox": [
+      245,
+      252,
+      1998,
+      1781
+    ]
+  },
+  "taos": {
+    "width": 640,
+    "height": 592,
+    "source_bbox": [
+      264,
+      198,
+      1943,
+      1751
+    ]
+  },
+  "tera": {
+    "width": 640,
+    "height": 546,
+    "source_bbox": [
+      328,
+      280,
+      1920,
+      1639
+    ]
+  },
+  "virtus": {
+    "width": 640,
+    "height": 640,
+    "source_bbox": [
+      50,
+      21,
+      308,
+      279
+    ]
+  },
+  "jetta": {
+    "width": 640,
+    "height": 629,
+    "source_bbox": [
+      196,
+      228,
+      2000,
+      2000
+    ]
+  }
+}

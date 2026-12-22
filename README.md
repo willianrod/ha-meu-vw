@@ -164,6 +164,7 @@ than fake zeros.
 | `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), per-door lock entities (from `doorLockStatus`; on = locked), per-light entities (from `lightStatus`, e.g. parking lights), online (attributes: `last_checked`, `status_code`). If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
 | `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`, with `door_locks` and `clamp_state` attributes. |
 | `device_tracker` | GPS location from status/latest-location data, with `location_timestamp`, `heading` and `location_source` attributes when available. |
+| `image` | Vehicle status image: the same layered top-down car used by the official app, rendering open doors (swung-out red door), open windows (red window highlight), open trunk, open bonnet and model-specific body; attributes include `doors_locked`, `doors_open`, `windows_open`, `door_locks`, `open_doors`, `open_windows`, `trunk_open`, `hood_open`, `any_open`, `image_model`. See [docs/VEHICLE-IMAGE.md](docs/VEHICLE-IMAGE.md). |
 | `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). |
 
 Fuel entities are skipped for detected BEVs; fuel/EV capability flags

@@ -58,6 +58,19 @@ async def test_mock_entry_setup_entities_and_services(hass):
     lock_id = lock_ids[0]
     assert hass.states.get(lock_id).state == "locked"
 
+    image_ids = hass.states.async_entity_ids("image")
+    assert len(image_ids) == 1
+    image_state = hass.states.get(image_ids[0])
+    assert image_state.attributes["doors_locked"] is True
+    assert image_state.attributes["trunk_open"] is False
+    assert image_state.attributes["image_model"] == "nivus"
+    from homeassistant.components.image import async_get_image
+
+    image = await async_get_image(hass, image_ids[0])
+    assert image.content_type == "image/svg+xml"
+    assert image.content.startswith(b"<svg ")
+    assert b"data:image/webp;base64," in image.content
+
     sensor_ids = hass.states.async_entity_ids("sensor")
     assert any("odometer" in entity_id for entity_id in sensor_ids)
     assert any("fuel_level" in entity_id for entity_id in sensor_ids)

@@ -214,6 +214,11 @@
         "name": "Localização"
       }
     },
+    "image": {
+      "vehicle_status": {
+        "name": "Imagem do status do veículo"
+      }
+    },
     "button": {
       "honk": {
         "name": "Buzinar e piscar"
