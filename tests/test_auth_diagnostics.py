@@ -305,3 +305,142 @@ def test_registration_page_is_detected_before_submitting_password(fixed_clock) -
     assert error.value.error_code == "email_not_registered"
     # The password must not be posted to the registration endpoint.
     assert transport.calls("POST", "/register") == []
+
+
+def _password_page_html(*, form_action: str, post_action: str | None = "login/authenticate") -> str:
+    idk_post = f'postAction: "{post_action}",' if post_action is not None else ""
+    return (
+        "<!DOCTYPE html><html><head>"
+        '<meta name="identitykit" content="loginPassword"/>'
+        "<title>Bem-vindo - Introduzir palavra-passe</title>"
+        "<script>window._IDK = {"
+        "templateModel: {"
+        'template: "loginPassword", hmac: "pw-hmac", relayState: "pw-relay",'
+        f"{idk_post}"
+        "error: null"
+        "},"
+        'csrf_parameterName: "_csrf", csrf_token: "pw-csrf"'
+        "};</script></head><body>"
+        f'<form id="emailPasswordForm" method="POST" action="{form_action}">'
+        '<input type="hidden" name="_csrf" value="pw-csrf"/>'
+        '<input type="hidden" name="relayState" value="pw-relay"/>'
+        '<input type="hidden" name="hmac" value="pw-hmac"/>'
+        '<input name="email" type="email" value="driver@example.test"/>'
+        '<input name="password" type="password"/>'
+        "</form></body></html>"
+    )
+
+
+@pytest.mark.parametrize("form_action", ["login/authenticate?relayState=pw-relay", ""])
+def test_relative_or_query_password_action_resolves_to_clean_authenticate(
+    fixed_clock, form_action: str
+) -> None:
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={"Location": f"{SIGNIN_PREFIX}?relayState=relay-0"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{SIGNIN_PREFIX}?relayState="),
+        body=load_fixture("auth_login_identifier.html"),
+    )
+    transport.add(
+        "POST",
+        IDENTIFIER_URL,
+        status=303,
+        headers={"Location": f"{SIGNIN_PREFIX}/login/identifier?relayState=pw-relay"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{SIGNIN_PREFIX}/login/identifier?"),
+        body=_password_page_html(form_action=form_action),
+    )
+    transport.add(
+        "POST",
+        f"{SIGNIN_PREFIX}/login/authenticate",
+        status=302,
+        headers={"Location": "myvw://callback#code=clean-code&state=synthetic-state"},
+    )
+    transport.add(
+        "POST",
+        TOKEN_URL,
+        json_data={
+            "access_token": "clean-access",
+            "refresh_token": "clean-refresh",
+            "id_token": "clean-id",
+            "expires_in": 3600,
+        },
+    )
+    auth = make_auth(transport, fixed_clock)
+    session = InteractiveLogin(auth, username=EMAIL, password=PASSWORD).start()
+    assert isinstance(session, Session)
+    assert session.access_token == "clean-access"
+    auth_requests = [
+        request
+        for request in transport.requests
+        if request.method == "POST" and "/login/authenticate" in (request.url or "")
+    ]
+    assert len(auth_requests) == 1
+    assert auth_requests[0].url == f"{SIGNIN_PREFIX}/login/authenticate"
+    assert "login/login" not in (auth_requests[0].url or "")
+    assert "relayState=" not in (auth_requests[0].url or "")
+    assert body_form(auth_requests[0])["password"] == PASSWORD
+    assert body_form(auth_requests[0])["_csrf"] == "pw-csrf"
+    assert body_form(auth_requests[0])["hmac"] == "pw-hmac"
+
+
+def test_action_resolution_preserves_query_for_empty_consent_action(fixed_clock) -> None:
+    auth = make_auth(FakeHttpTransport(), fixed_clock)
+    terms_url = (
+        f"{SIGNIN_PREFIX}/consent/terms?relayState=rs1&hmac=terms-hmac&callback=myvw%3A%2F%2Fcb"
+    )
+    assert auth._resolve_form_action("", terms_url, credential=False) == terms_url
+    assert (
+        auth._resolve_form_action("login/authenticate?relayState=rs1", terms_url, credential=True)
+        == f"{SIGNIN_PREFIX}/login/authenticate"
+    )
+
+
+def test_general_error_page_detail_and_bounded_redacted_body_log(fixed_clock, caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    secret_csrf = "SuperSecretCsrfToken1234567890abcdefghijklmnopqrstuvwxyz"
+    html = (
+        "<!DOCTYPE html><html><head><title>Volkswagen ID</title></head><body>"
+        "<div>Alguma coisa deu errado. Tente novamente.</div>"
+        "<script>window._IDK = {templateModel: {"
+        'template: "generalErrorBranded", errorTitle: "Acesso bloqueado",'
+        ' errorDescription: "Muitas tentativas de login"},'
+        f' csrf_token: "{secret_csrf}", csrf_parameterName: "_csrf"'
+        "};</script></body></html>"
+    )
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={"Location": f"{SIGNIN_PREFIX}?relayState=relay-0"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{SIGNIN_PREFIX}?relayState="),
+        status=400,
+        body=html,
+        headers={"Content-Type": "text/html"},
+    )
+    auth = make_auth(transport, fixed_clock)
+    with pytest.raises(AuthError) as error:
+        InteractiveLogin(auth, username=EMAIL, password=PASSWORD).start()
+    message = str(error.value)
+    assert "HTTP 400" in message
+    assert "Acesso bloqueado" in message
+    assert "Muitas tentativas de login" in message
+    assert error.value.status_code == 400
+    logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "response body (redacted, bounded)" in logs
+    assert "generalErrorBranded" in logs
+    assert "Alguma coisa deu errado" in logs
+    assert secret_csrf not in logs
+    assert PASSWORD not in logs

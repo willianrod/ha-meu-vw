@@ -44,7 +44,7 @@ from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 from requests.auth import HTTPBasicAuth
@@ -577,6 +577,24 @@ def _redact_error_text(text: str) -> str:
     return redacted
 
 
+def _bounded_body_for_log(response: requests.Response, limit: int = 1500) -> str:
+    """Return a bounded, redacted body snippet for warning logs on non-2xx."""
+    try:
+        raw = response.text or ""
+    except Exception:  # pragma: no cover - defensive
+        return ""
+    if not raw:
+        return ""
+    redacted = _redact_error_text(raw)
+    redacted = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "***@***", redacted)
+    # Redact long opaque values (CSRF tokens, HMACs, relayState, JWTs, codes).
+    redacted = re.sub(r"[A-Za-z0-9_+/=-]{24,}", "***", redacted)
+    redacted = re.sub(r"\s+", " ", redacted).strip()
+    if len(redacted) > limit:
+        redacted = redacted[: limit - 3].rstrip() + "..."
+    return redacted
+
+
 def _visible_text(html: str, limit: int = 300) -> str:
     """Extract short visible/title text from an HTML error page."""
     title = re.search(r"(?is)<title[^>]*>(.*?)</title>", html or "")
@@ -592,20 +610,48 @@ def _visible_text(html: str, limit: int = 300) -> str:
 
 def _idk_error(idk: Mapping[str, Any]) -> str:
     template = idk.get("templateModel")
-    error: Any = None
-    if isinstance(template, Mapping):
-        error = template.get("error")
-    if error is None:
-        error = idk.get("error")
-    if error is None or error == "" or error == {} or error == []:
-        return ""
-    if isinstance(error, Mapping):
-        for key in ("message", "description", "title", "code", "error"):
-            candidate = error.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                return _sanitize_text(candidate)
-        return _sanitize_text(json.dumps(error, ensure_ascii=False))
-    return _sanitize_text(error)
+    template_map = template if isinstance(template, Mapping) else {}
+    parts: list[str] = []
+
+    def add(value: Any) -> None:
+        if value is None or value == "" or value == {} or value == []:
+            return
+        if isinstance(value, Mapping):
+            for key in (
+                "message",
+                "description",
+                "errorDescription",
+                "title",
+                "errorTitle",
+                "code",
+                "errorCode",
+                "error",
+            ):
+                candidate = value.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    text = _sanitize_text(candidate)
+                    if text and text not in parts:
+                        parts.append(text)
+            if not parts:
+                dumped = _sanitize_text(json.dumps(value, ensure_ascii=False))
+                if dumped and dumped not in parts:
+                    parts.append(dumped)
+            return
+        text = _sanitize_text(value)
+        if text and text not in parts:
+            parts.append(text)
+
+    for source in (template_map, idk):
+        for key in (
+            "error",
+            "errorCode",
+            "errorTitle",
+            "errorDescription",
+            "message",
+            "description",
+        ):
+            add(source.get(key))
+    return " - ".join(parts)
 
 
 def _looks_like_challenge(html: str) -> str | None:
@@ -645,7 +691,20 @@ def _error_from_response_body(response: requests.Response) -> str:
         raw_text = ""
     content_type = (response.headers.get("Content-Type") or "").lower()
     if "html" in content_type or raw_text.lstrip().lower().startswith(("<!doctype", "<html")):
-        text = _visible_text(raw_text)
+        idk = _parse_idk(raw_text)
+        idk_error = _idk_error(idk) if idk else ""
+        template_name = ""
+        if idk:
+            template_raw = idk.get("templateModel")
+            if isinstance(template_raw, Mapping):
+                template_name = str(template_raw.get("template") or "")
+        visible = _visible_text(raw_text)
+        if idk_error:
+            text = idk_error
+        elif template_name and template_name not in visible:
+            text = _sanitize_text(f"{template_name}: {visible}")
+        else:
+            text = visible
     else:
         text = _sanitize_text(raw_text)
     return text or _sanitize_text(getattr(response, "reason", "")) or "request failed"
@@ -1795,10 +1854,13 @@ class VwAuthClient(AuthClient):
             response.status_code,
         )
         if response.status_code >= 400:
-            LOGGER.debug(
-                "VW IdP error body (%s): %s",
+            LOGGER.warning(
+                "VW IdP %s %s (%s) returned HTTP %s; response body (redacted, bounded): %s",
+                method,
+                self._loggable_url(url),
                 context,
-                _error_from_response_body(response),
+                response.status_code,
+                _bounded_body_for_log(response),
             )
         return response
 
@@ -1861,19 +1923,66 @@ class VwAuthClient(AuthClient):
             self._raise_for_status(current, "VW login redirect")
         raise AuthError("too many redirects during VW login", stage="redirect")
 
-    def _identity_action_url(self, action: str, page_url: str) -> str:
-        if not action:
-            raise AuthError("VW login page returned an empty form action", stage="form")
-        target = urljoin(page_url or self.identity_origin + "/", action)
+    def _resolve_form_action(
+        self,
+        action: str,
+        page_url: str,
+        *,
+        credential: bool = False,
+    ) -> str:
+        """Resolve an IdP form action safely.
+
+        Handles relative IDKit paths (``login/authenticate`` must not become
+        ``/login/login/authenticate`` — VW answers that with HTTP 400
+        ``generalErrorBranded``), strips query/fragment for credential
+        endpoints (a duplicated ``?relayState=`` is also rejected with 400),
+        and preserves the full current URL (including query) for empty-action
+        consent/terms forms as browsers do.
+        """
+        base_url = page_url or self.identity_origin + "/"
+        raw = str(action or "").strip()
+        if (
+            raw
+            and not raw.startswith(("/", "http://", "https://"))
+            and raw.startswith(("login/", "register"))
+        ):
+            # IDKit writes client-relative paths such as ``login/authenticate``
+            # relative to /signin-service/v1/<client>/, not to the current page.
+            base_parts = urlsplit(base_url)
+            segments = (base_parts.path or "").split("/")
+            if "signin-service" in segments and "v1" in segments:
+                idx = segments.index("signin-service")
+                if len(segments) > idx + 3:
+                    client_base_path = "/".join(segments[: idx + 3]) + "/"
+                    base_url = urlunsplit(
+                        (base_parts.scheme, base_parts.netloc, client_base_path, "", "")
+                    )
+        target = urljoin(base_url, raw) if raw else base_url
         parsed = urlsplit(target)
+        path = parsed.path or "/"
+        while "/login/login/" in path:
+            path = path.replace("/login/login/", "/login/")
+        if credential or path.endswith(("/login/identifier", "/login/authenticate")):
+            if path.endswith(("/login/identifier", "/login/authenticate")):
+                target = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+            else:
+                target = urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
+        else:
+            target = urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
+        resolved = urlsplit(target)
         origin = urlsplit(self.identity_origin)
-        if parsed.scheme.lower() != "https" or parsed.netloc.lower() != origin.netloc.lower():
+        if resolved.scheme.lower() != "https" or resolved.netloc.lower() != origin.netloc.lower():
             raise AuthError(
                 "refusing to submit VW login form to an unexpected host "
-                f"({parsed.scheme}://{parsed.netloc}); expected {origin.netloc}",
+                f"({resolved.scheme}://{resolved.netloc}); expected {origin.netloc}",
                 stage="form",
             )
         return target
+
+    def _identity_action_url(self, action: str, page_url: str) -> str:
+        if not action:
+            raise AuthError("VW login page returned an empty form action", stage="form")
+        return self._resolve_form_action(action, page_url, credential=True)
 
     def _parse_callback(self, callback_url: str) -> dict[str, str]:
         parsed = urlsplit(callback_url)
@@ -2151,7 +2260,12 @@ class InteractiveLogin:
             )
         except AuthError as exc:
             self._log_error("start", exc)
-            raise AuthError(self._scrub(str(exc))) from None
+            raise AuthError(
+                self._scrub(str(exc)),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+                stage=exc.stage,
+            ) from None
         if callback is not None:
             raise AuthError(
                 "VW authorize redirected straight to the app callback without a login page; "
@@ -2160,7 +2274,12 @@ class InteractiveLogin:
         try:
             self._client._raise_for_status(response, "VW authorize request")
         except AuthError as exc:
-            raise AuthError(self._scrub(str(exc))) from None
+            raise AuthError(
+                self._scrub(str(exc)),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+                stage=exc.stage,
+            ) from None
         return self._handle_auto_page(
             response.url or authorize_url, response.text or "", stage="identifier"
         )
@@ -2206,10 +2325,9 @@ class InteractiveLogin:
     def _display_text(self, value: Any, limit: int = _MAX_ERROR_TEXT) -> str:
         return self._scrub(_sanitize_text(value, limit))
 
-    def _resolve_action(self, action: str, page_url: str) -> str:
-        target = action or page_url
+    def _resolve_action(self, action: str, page_url: str, *, credential: bool = False) -> str:
         try:
-            return self._client._identity_action_url(target, page_url)
+            return self._client._resolve_form_action(action, page_url, credential=credential)
         except AuthError as exc:
             raise AuthError(self._scrub(str(exc))) from None
 
@@ -2290,6 +2408,13 @@ class InteractiveLogin:
             error = _idk_error(idk)
             if error:
                 return self._scrub(error)
+            template_raw = idk.get("templateModel")
+            template_name = (
+                str(template_raw.get("template") or "") if isinstance(template_raw, Mapping) else ""
+            )
+            if template_name.startswith("generalError") or "error" in template_name.lower():
+                visible = _visible_text(html, 300)
+                return self._scrub(f"VW ID error page ({template_name}): {visible or 'no message'}")
         page_error = page.get("error")
         if isinstance(page_error, str) and page_error.strip():
             return self._scrub(page_error)
@@ -2317,7 +2442,7 @@ class InteractiveLogin:
         page: Mapping[str, Any],
         form: Mapping[str, Any],
     ) -> InteractiveLoginStep:
-        action = self._resolve_action(str(form.get("action") or ""), page_url)
+        action = self._resolve_action(str(form.get("action") or ""), page_url, credential=False)
         fields = tuple(form.get("fields") or ())
         title = self._display_text(page.get("title") or page.get("heading") or "VW ID", 120)
         message = self._display_text(page.get("message") or page.get("heading") or "", 400)
@@ -2438,7 +2563,7 @@ class InteractiveLogin:
             return self._form_step(page_url, page, form)
         if self._password:
             self._secrets.add(self._password)
-        action = self._resolve_action(str(form.get("action") or ""), page_url)
+        action = self._resolve_action(str(form.get("action") or ""), page_url, credential=True)
         response, callback = self._submit_form(
             action, str(form.get("method") or "post"), data, referer=page_url
         )
@@ -2511,11 +2636,16 @@ class InteractiveLogin:
                 hmac = hidden.get("hmac", "")
             if not relay_state:
                 relay_state = hidden.get("relayState", "")
-            if not post_action and form is not None:
-                post_action = str(form.get("action") or "")
+            form_action = str(form.get("action") or "") if form is not None else ""
+            if form_action:
+                post_action = form_action
+            if not post_action and "/login/identifier" in urlsplit(page_url).path:
+                post_action = urlsplit(page_url).path.replace(
+                    "/login/identifier", "/login/authenticate"
+                )
             if not self._password:
                 if form is None:
-                    action = self._resolve_action(post_action, page_url)
+                    action = self._resolve_action(post_action, page_url, credential=True)
                     field = InteractiveLoginField(
                         name="password",
                         kind="password",
@@ -2573,7 +2703,7 @@ class InteractiveLogin:
             data["email"] = self._username
             data["password"] = self._password
             self._secrets.add(self._password)
-            action = self._resolve_action(post_action, page_url)
+            action = self._resolve_action(post_action, page_url, credential=True)
             response, callback = self._submit_form(action, "post", data, referer=page_url)
             if callback is not None:
                 return self._finish_callback(callback)
@@ -2594,7 +2724,7 @@ class InteractiveLogin:
         if not complete or not self._password:
             return self._form_step(page_url, page, form)
         self._secrets.add(self._password)
-        action = self._resolve_action(str(form.get("action") or ""), page_url)
+        action = self._resolve_action(str(form.get("action") or ""), page_url, credential=True)
         response, callback = self._submit_form(
             action, str(form.get("method") or "post"), data, referer=page_url
         )
