@@ -27,7 +27,7 @@ def _http_request(port: int, path: str, method: str = "GET") -> tuple[int, dict[
 def test_status_board_lifecycle(fixed_clock) -> None:
     board = StatusBoard(mode="mock", poll_interval=300, mqtt_enabled=True)
     initial = board.snapshot()
-    assert initial["version"] == "0.2.0"
+    assert initial["version"] == "0.3.0"
     assert initial["mode"] == "mock"
     assert initial["poll_interval"] == 300
     assert initial["mqtt_enabled"] is True

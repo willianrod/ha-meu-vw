@@ -97,7 +97,8 @@ exercised by this repository.
    and password you use in the official Meu VW app. The flow handles VW ID
    login, token renewal, vehicle discovery, interactive HTML verification/OTP
    or terms pages, and Carro Conectado terms acceptance. The menu also offers
-   **Advanced: paste a refresh token** and an offline **Mock demo vehicle**.
+   **Advanced: paste a refresh token**, **Advanced: browser sign-in (paste
+   callback URL)** and an offline **Mock demo vehicle**.
 6. Optionally open the integration's **Configure** to set the poll interval,
    choose which discovered vehicles to import, enable/disable remote commands,
    or store a SPIN.
@@ -180,6 +181,9 @@ one. `refresh` with no target refreshes all loaded vehicles.
 | `ha_meu_vw.engine_start` / `ha_meu_vw.engine_stop` | Remote engine start/stop; `engine_start` and `engine_stop` accept an optional `spin` override. Requires `enable_commands` and supported vehicle privileges; see limitations for live SPIN/pairing acceptance. |
 | `ha_meu_vw.refresh` | Request an immediate coordinator refresh. |
 
+Login failures now surface a scrubbed diagnostic detail on the config/reauth
+form and in logs; see [docs/SETUP.md](docs/SETUP.md#diagnostics-and-logs).
+
 ```yaml
 service: ha_meu_vw.unlock
 data:
@@ -207,9 +211,16 @@ token and persists rotated tokens in the config entry.
   presented by the config flow and submitted with their hidden fields and
   cookies.
 - **Unsupported interactive pages** that require CAPTCHA, JavaScript-only
-  widgets or device approval cannot be scripted. The flow reports this and
-  you can complete the login in the official Meu VW app and paste a refresh
-  token into `session_token` instead.
+  widgets or device approval cannot be scripted. Use **Advanced: browser
+  sign-in** (open the shown authorize URL in a real browser, sign in, paste the
+  final callback URL), or complete login in the official app and paste a
+  refresh token in **Advanced: paste a refresh token**.
+- **Diagnostics on failure:** forms show a secret-scrubbed **Last VW error**
+  with the exact step/HTTP status/VW error code; detailed debug logs (URL
+  paths, HTTP statuses, form field names, redacted error bodies; never
+  passwords/tokens) are available via **Enable debug logging** in Home
+  Assistant. Network/TLS failures map to `cannot_connect` instead of being
+  reported as bad credentials. See [docs/SETUP.md](docs/SETUP.md#diagnostics-and-logs).
 - **Carro Conectado terms**: when the account/vehicle reports Carro Conectado
   terms not accepted, the config flow offers a TOS acceptance step using the
   `manifest`/`manifestVersion` returned by

@@ -43,6 +43,10 @@ Assistant.
    - **Advanced: paste a refresh token** — only needed if VW ID shows a page
      that cannot be completed in the config flow (see
      [MFA troubleshooting](#4-mfa-and-vw-id-verification-troubleshooting)).
+   - **Advanced: browser sign-in (paste callback URL)** — robust fallback when
+     e-mail/password login is blocked by CAPTCHA, anti-bot or MFA pages: open
+     the authorize URL shown in the form in a real browser, sign in, then paste
+     the final callback URL from the browser address bar.
    - **Mock demo vehicle (offline, no account)** — adds a deterministic
      demo vehicle with no network calls, useful for trying entities/services.
 3. On the account form enter your **Meu VW e-mail** and **password**, then
@@ -91,8 +95,22 @@ password.
 |---|---|
 | Ordinary HTML form: OTP/e-mail verification code, terms/consent checkbox or select | The config flow shows a **VW ID verification** step with the page's fields; fill it in and submit. |
 | Multiple steps (e.g. OTP then terms) | Each page is presented in turn; cookies and hidden fields are preserved. |
-| CAPTCHA, JavaScript-only widget, device approval, authenticator app, "check your other device" | These cannot be automated headlessly. The flow shows **Manual VW ID verification**: complete the step in the official Meu VW app or browser, then paste a **refresh token** into the form. |
-| Password rejected | Check the e-mail/password in the official app; wait a moment if VW rate-limits attempts and check the logs. |
+| CAPTCHA, JavaScript-only widget, device approval, authenticator app, "check your other device", anti-bot page | These cannot be automated headlessly. The flow shows **Manual VW ID verification**: complete the step in the official Meu VW app/browser and paste a **refresh token**, or use **Advanced: browser sign-in** (below) which lets you finish the full login in a real browser and paste the callback URL. |
+| E-mail not registered / VW offers account registration | The login stops with an `email_not_registered` diagnostic instead of submitting the password to the registration page. Check the e-mail address (or use the browser sign-in option if you intentionally need registration). |
+| Password rejected or generic “VW rejected the e-mail/password” error | The form now shows **Last VW error** with the exact step/HTTP status/VW error code (passwords/tokens redacted). Check the e-mail/password in the official app, wait a few minutes if VW rate-limits attempts, and check the Home Assistant logs (see [Diagnostics and logs](#diagnostics-and-logs)). VW may also require verification or block data-center/automated requests; use the browser sign-in fallback if the detail shows an anti-bot/CAPTCHA/HTTP 403/429 response. |
+
+### Advanced: browser sign-in (callback URL)
+
+1. In the Meu VW config flow menu choose **Advanced: browser sign-in (paste
+   callback URL)**.
+2. Copy the **Authorize URL** shown in the form into any desktop/mobile
+   browser.
+3. Sign in and complete any VW ID MFA/terms/CAPTCHA pages in the browser.
+4. After the redirect to the app callback scheme, copy the complete final URL
+   from the address bar (it contains `code=...` or `refresh_token=...`) and
+   paste it into the form. The integration exchanges the one-time code (or
+   uses the refresh token) locally and stores the resulting session in Home
+   Assistant. The callback URL is treated as a secret; it is never logged.
 
 ### Where to get a refresh token (advanced fallback)
 
@@ -105,6 +123,41 @@ share it in issues or logs.
 If you already have a working entry, use **Configure** for polling/vehicle
 options; use the re-auth flow (or remove and re-add the integration) if the
 token expires or is revoked.
+
+## Diagnostics and logs
+
+Every login form now displays a **Last VW error** line with a short,
+secret-scrubbed diagnostic such as:
+
+```text
+AuthError: VW login requires attention (HTTP 403): Access denied ...
+AuthNetworkError: VW GET request failed: SSLError ...
+AuthError: VW token endpoint rejected the client credentials (invalid_client, HTTP 401) ...
+```
+
+The same detail is written to the Home Assistant log at warning level, and
+step-by-step IdP diagnostics (host/path without query strings, HTTP status,
+redirect pages, form field names and VW error bodies with token-like values
+redacted) are written at debug level. To collect shareable logs:
+
+1. **Settings → Devices & services → Meu VW → Enable debug logging** (or add
+   `custom_components.ha_meu_vw: debug` to `configuration.yaml` logger and
+   restart).
+2. Reproduce the failed login once.
+3. Open **Settings → System → Logs**, filter for `Meu VW` /
+   `custom_components.ha_meu_vw`, and download/share the relevant lines.
+4. **Redact before sharing:** never share your password, refresh/access/ID
+   tokens, callback URL, SPIN or VIN. The integration redacts passwords,
+   client secrets and token-like query/body values from error messages and
+   logs, but review logs before posting publicly.
+
+The client sends browser/WebView-like headers (`User-Agent`, `Accept`,
+`Accept-Language`, `Origin`/`Referer` on form posts) matching the real Meu VW
+app WebView flow, and distinguishes network/TLS errors (`cannot_connect`) from
+VW rejecting credentials/verification (`invalid_auth`). The app-embedded OAuth
+client ID/secret in APK 60.6.4 remain the same, and a live credential-free probe
+on 2026-12-22 confirmed the IdP still serves the legacy IDKit identifier page
+and accepts the app client authentication at `/oidc/v1/token`.
 
 ## 5. Optional Supervisor add-on (MQTT bridge)
 

@@ -944,3 +944,161 @@ async def test_multi_vehicle_options_select_subset_and_reload(hass):
         "9BWEV00000000001",
         "9BWICE0000000002",
     }
+
+
+class _RaisingAuth:
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+
+    def start_interactive_login(self, username: str, password: str):
+        del username, password
+        return self
+
+    def start(self):
+        raise self.exc
+
+
+class _RaisingInteractiveClient(_FakeAuthClient):
+    def __init__(self, exc: BaseException) -> None:
+        super().__init__()
+        self.auth = _RaisingAuth(exc)
+
+
+async def test_credentials_failure_surfaces_scrubbed_diagnostic_detail(hass, caplog):
+    import logging
+
+    from custom_components.ha_meu_vw.vwlib.auth import AuthError
+
+    caplog.set_level(logging.DEBUG)
+    secret_password = "Secret-Password-123"
+    exc = AuthError(
+        f"VW login requires attention (HTTP 403): Access denied for {secret_password} token=raw-secret-token",
+        status_code=403,
+        error_code="access_denied",
+        stage="password",
+    )
+    fake = _RaisingInteractiveClient(exc)
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await _submit_credentials(hass, "driver@example.test", secret_password)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "credentials"
+    assert result["errors"] == {"base": "invalid_auth"}
+    detail = result["description_placeholders"]["error_detail"]
+    assert "HTTP 403" in detail
+    assert "Access denied" in detail
+    assert "AuthError" in detail
+    assert secret_password not in detail
+    assert "raw-secret-token" not in detail
+    assert "token=***" in detail
+    logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "HTTP 403" in logs
+    assert secret_password not in logs
+    assert "raw-secret-token" not in logs
+
+
+async def test_credentials_network_failure_maps_to_cannot_connect_with_detail(hass):
+    from custom_components.ha_meu_vw.vwlib.auth import AuthNetworkError
+
+    fake = _RaisingInteractiveClient(
+        AuthNetworkError("VW GET request failed: ConnectionError: dns failed", stage="authorize")
+    )
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await _submit_credentials(hass, "driver@example.test", "pw")
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert "AuthNetworkError" in result["description_placeholders"]["error_detail"]
+    assert "ConnectionError" in result["description_placeholders"]["error_detail"]
+
+
+class _FakeBrowserAuth:
+    def __init__(self, session=None, error: BaseException | None = None) -> None:
+        self.session = session
+        self.error = error
+        self.calls: list[tuple[str, str | None]] = []
+
+    def complete_manual_callback(self, callback_url: str, *, expected_state: str | None = None):
+        from datetime import UTC, datetime, timedelta
+
+        from custom_components.ha_meu_vw.vwlib.auth import Session
+
+        self.calls.append((callback_url, expected_state))
+        if self.error is not None:
+            raise self.error
+        return self.session or Session(
+            access_token="browser-access",
+            refresh_token="browser-refresh",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            id_token="browser-id",
+        )
+
+
+class _FakeBrowserClient(_FakeAuthClient):
+    def __init__(self, *, error: BaseException | None = None) -> None:
+        super().__init__()
+        self.auth = _FakeBrowserAuth(error=error)
+
+
+async def test_browser_signin_flow_creates_entry(hass):
+    fake = _FakeBrowserClient()
+    callback = "myvw://callback#code=browser-code&state=flow-state"
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        assert "browser" in result["menu_options"]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "browser"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "browser"
+        assert "identity.na.vwgroup.io" in result["description_placeholders"]["authorize_url"]
+        assert "/oidc/v1/authorize" in result["description_placeholders"]["authorize_url"]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"callback_url": callback}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    assert entry.title == "Meu VW (browser sign-in)"
+    assert entry.data[CONF_SESSION]["access_token"] == "browser-access"
+    assert entry.data[CONF_USERNAME] == ""
+    assert entry.data[CONF_PASSWORD] == ""
+    assert entry.unique_id.startswith("browser-")
+    assert "browser-refresh" not in entry.unique_id
+    assert fake.auth.calls == [(callback, fake.auth.calls[0][1])]
+    assert fake.auth.calls[0][1]
+
+
+async def test_browser_signin_failure_shows_detail_and_new_url(hass):
+    from custom_components.ha_meu_vw.vwlib.auth import AuthError
+
+    fake = _FakeBrowserClient(
+        error=AuthError("VW callback URL did not contain a code", stage="callback")
+    )
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "browser"}
+        )
+        first_url = result["description_placeholders"]["authorize_url"]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"callback_url": "myvw://callback#state=bad"}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "browser"
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert "did not contain a code" in result["description_placeholders"]["error_detail"]
+    assert result["description_placeholders"]["authorize_url"] != first_url

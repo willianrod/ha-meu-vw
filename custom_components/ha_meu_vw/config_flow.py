@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import secrets
 from collections.abc import Mapping
 from functools import partial
 from typing import Any
@@ -37,11 +38,13 @@ from .const import (
 )
 from .vwlib.auth import (
     AuthError,
+    AuthNetworkError,
     InteractiveLogin,
     InteractiveLoginField,
     InteractiveLoginStep,
     MemorySessionStore,
     Session,
+    VwAuthClient,
 )
 from .vwlib.client import ApiError, VwVehicleClient
 from .vwlib.config import ClientConfig
@@ -111,6 +114,14 @@ def _build_client(
 _CONF_ACCEPT_TERMS = "accept_terms"
 _CONF_FIRST_NAME = "first_name"
 _CONF_LAST_NAME = "last_name"
+_CONF_CALLBACK_URL = "callback_url"
+_MAX_UI_ERROR_DETAIL = 320
+
+_TOKEN_LIKE_RE = re.compile(
+    r"(?i)\b(password|senha|passcode|pin|token|code|otp|secret|refresh_token|"
+    r"access_token|id_token|session_token|callback_url)=([^&\s\"'<>]+)"
+)
+_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}")
 
 
 def _safe_display(value: Any, limit: int = 300) -> str:
@@ -120,6 +131,23 @@ def _safe_display(value: Any, limit: int = 300) -> str:
     if len(text) > limit:
         return text[: limit - 3].rstrip() + "..."
     return text
+
+
+def _error_detail(exc: BaseException, pending: Mapping[str, Any] | None = None) -> str:
+    """Return a short, secret-scrubbed diagnostic string for UI/logs."""
+    text = str(exc) or exc.__class__.__name__
+    secrets_list = []
+    if pending:
+        for key in (CONF_PASSWORD, CONF_SESSION_TOKEN):
+            value = pending.get(key)
+            if isinstance(value, str) and len(value) >= 3:
+                secrets_list.append(value)
+    for secret in sorted(set(secrets_list), key=len, reverse=True):
+        text = text.replace(secret, "***")
+    text = _TOKEN_LIKE_RE.sub(r"\1=***", text)
+    text = _JWT_RE.sub("***", text)
+    text = _safe_display(text, _MAX_UI_ERROR_DETAIL)
+    return f"{exc.__class__.__name__}: {text}"
 
 
 def _safe_field_key(name: str, index: int, used: set[str]) -> str:
@@ -256,28 +284,94 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     # -- small helpers --------------------------------------------------------
+    def _record_error(
+        self,
+        context: str,
+        exc: BaseException,
+        pending: Mapping[str, Any] | None = None,
+    ) -> str:
+        """Log and return a secret-scrubbed error detail for the UI."""
+        detail = _error_detail(exc, pending)
+        LOGGER.warning("Meu VW %s failed: %s", context, detail)
+        LOGGER.debug(
+            "Meu VW %s failure attributes: stage=%s status=%s error_code=%s",
+            context,
+            getattr(exc, "stage", None),
+            getattr(exc, "status_code", None),
+            getattr(exc, "error_code", None),
+        )
+        return detail
+
     def _show_menu(self) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="user",
-            menu_options=["credentials", "token", "mock"],
+            menu_options=["credentials", "token", "browser", "mock"],
         )
 
-    def _show_credentials_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+    def _show_credentials_form(
+        self, errors: dict[str, str] | None = None, *, detail: str = ""
+    ) -> ConfigFlowResult:
         return self.async_show_form(
             step_id="credentials",
             data_schema=_CREDENTIALS_SCHEMA,
             errors=errors or {},
+            description_placeholders={"error_detail": detail or "-"},
         )
 
-    def _show_token_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+    def _show_token_form(
+        self, errors: dict[str, str] | None = None, *, detail: str = ""
+    ) -> ConfigFlowResult:
         return self.async_show_form(
             step_id="token",
             data_schema=_TOKEN_SCHEMA,
             errors=errors or {},
+            description_placeholders={"error_detail": detail or "-"},
+        )
+
+    def _new_browser_signin(self) -> str:
+        """Generate a fresh authorize URL/state for the browser fallback."""
+        state = secrets.token_urlsafe(24)
+        auth = VwAuthClient(region=DEFAULT_REGION)
+        try:
+            url = auth.authorize_url(state=state)
+        finally:
+            auth.close()
+        self._browser_state = state
+        self._browser_authorize_url = url
+        return url
+
+    def _show_browser_form(
+        self,
+        errors: dict[str, str] | None = None,
+        *,
+        detail: str = "",
+        refresh_url: bool = False,
+    ) -> ConfigFlowResult:
+        if refresh_url or not getattr(self, "_browser_authorize_url", None):
+            self._new_browser_signin()
+        schema = vol.Schema(
+            {
+                vol.Required(_CONF_CALLBACK_URL): selector.TextSelector(
+                    selector.TextSelectorConfig(multiline=True)
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="browser",
+            data_schema=schema,
+            errors=errors or {},
+            description_placeholders={
+                "authorize_url": getattr(self, "_browser_authorize_url", "") or "-",
+                "error_detail": detail or "-",
+            },
         )
 
     def _show_reauth_form(
-        self, entry: Any, errors: dict[str, str] | None = None
+        self,
+        entry: Any,
+        errors: dict[str, str] | None = None,
+        *,
+        detail: str = "",
     ) -> ConfigFlowResult:
         schema = vol.Schema(
             {
@@ -292,7 +386,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm",
             data_schema=schema,
             errors=errors or {},
-            description_placeholders={"name": entry.title},
+            description_placeholders={"name": entry.title, "error_detail": detail or "-"},
         )
 
     async def _async_close_client(self, client: Any) -> None:
@@ -324,6 +418,8 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self,
         step: InteractiveLoginStep,
         errors: dict[str, str] | None = None,
+        *,
+        detail: str = "",
     ) -> ConfigFlowResult:
         self._interactive_step = step
         used: set[str] = set()
@@ -344,6 +440,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             "message": _safe_display(step.message or "", 400) or "-",
             "url": _safe_display(step.url, 300) or "-",
             "fields": _interactive_fields_help(step),
+            "error_detail": detail or "-",
         }
         return self.async_show_form(
             step_id="interactive",
@@ -356,6 +453,8 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self,
         step: InteractiveLoginStep | None,
         errors: dict[str, str] | None = None,
+        *,
+        detail: str = "",
     ) -> ConfigFlowResult:
         if step is not None:
             self._interactive_manual = step
@@ -381,6 +480,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "message": message,
                 "url": url,
                 "instructions": instructions,
+                "error_detail": detail or "-",
             },
         )
 
@@ -415,27 +515,35 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="interactive_failed")
         try:
             await self._async_apply_session(client, store, session)
+        except AuthNetworkError as exc:
+            detail = self._record_error("interactive session apply", exc, pending)
+            await self._async_close_client(client)
+            return await self._async_show_login_error(pending, "cannot_connect", detail=detail)
         except AuthError as exc:
-            LOGGER.warning("Meu VW interactive session apply failed: %s", exc)
+            detail = self._record_error("interactive session apply", exc, pending)
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "invalid_auth")
-        except Exception:
-            LOGGER.exception("Unexpected error applying Meu VW interactive session")
+            return await self._async_show_login_error(pending, "invalid_auth", detail=detail)
+        except Exception as exc:
+            detail = self._record_error("interactive session apply", exc, pending)
+            LOGGER.debug("Unexpected error applying Meu VW interactive session", exc_info=True)
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "unknown")
+            return await self._async_show_login_error(pending, "unknown", detail=detail)
         return await self._async_validate_and_finish(client, store, session, pending)
 
     async def _async_show_login_error(
-        self, pending: Mapping[str, Any], error: str
+        self, pending: Mapping[str, Any], error: str, *, detail: str = ""
     ) -> ConfigFlowResult:
         if pending.get("reauth"):
             entry = getattr(self, "_reauth_entry", None)
             if entry is not None:
-                return self._show_reauth_form(entry, {"base": error})
+                return self._show_reauth_form(entry, {"base": error}, detail=detail)
             return self.async_abort(reason="reauth_failed")
-        if pending.get("source") == "token":
-            return self._show_token_form({"base": error})
-        return self._show_credentials_form({"base": error})
+        source = pending.get("source")
+        if source == "token":
+            return self._show_token_form({"base": error}, detail=detail)
+        if source == "browser":
+            return self._show_browser_form({"base": error}, detail=detail, refresh_url=True)
+        return self._show_credentials_form({"base": error}, detail=detail)
 
     async def _async_validate_and_finish(
         self,
@@ -446,24 +554,33 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         try:
             vehicles = await self.hass.async_add_executor_job(client.list_vehicles)
+        except AuthNetworkError as exc:
+            detail = self._record_error("vehicle discovery", exc, pending)
+            await self._async_close_client(client)
+            return await self._async_show_login_error(pending, "cannot_connect", detail=detail)
         except AuthError as exc:
-            LOGGER.warning("Meu VW login failed: %s", exc)
+            detail = self._record_error("vehicle discovery", exc, pending)
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "invalid_auth")
+            return await self._async_show_login_error(pending, "invalid_auth", detail=detail)
         except ApiError as exc:
-            LOGGER.warning("Meu VW API error: %s", exc)
+            detail = self._record_error("vehicle discovery API", exc, pending)
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "cannot_connect")
-        except Exception:
-            LOGGER.exception("Unexpected error validating Meu VW credentials")
+            return await self._async_show_login_error(pending, "cannot_connect", detail=detail)
+        except Exception as exc:
+            detail = self._record_error("vehicle discovery", exc, pending)
+            LOGGER.debug("Unexpected error validating Meu VW credentials", exc_info=True)
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "unknown")
+            return await self._async_show_login_error(pending, "unknown", detail=detail)
 
         if pending.get("reauth"):
             return await self._async_update_reauth(client, session, pending)
         if not vehicles:
             await self._async_close_client(client)
-            return await self._async_show_login_error(pending, "no_vehicles")
+            return await self._async_show_login_error(
+                pending,
+                "no_vehicles",
+                detail="Meu VW returned no vehicles in v2/core/vehicles/garage",
+            )
 
         vin = str(pending.get(CONF_VIN) or "")
         target_vin = vin or (vehicles[0].vin if vehicles else "")
@@ -499,7 +616,12 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, pending: Mapping[str, Any], session: Session | None
     ) -> ConfigFlowResult:
         username = str(pending.get(CONF_USERNAME) or "")
-        title = f"{NAME} ({username})" if username else f"{NAME} (refresh token)"
+        if username:
+            title = f"{NAME} ({username})"
+        elif pending.get("source") == "browser":
+            title = f"{NAME} (browser sign-in)"
+        else:
+            title = f"{NAME} (refresh token)"
         return self.async_create_entry(
             title=title,
             data={
@@ -560,6 +682,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_token(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Advanced fallback: paste a refresh token from the official app."""
         errors: dict[str, str] = {}
+        detail = ""
         if user_input is not None:
             token = _clean(user_input.get(CONF_SESSION_TOKEN))
             if not token:
@@ -589,25 +712,103 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.hass.async_add_executor_job(client.login)
                 session = getattr(client, "session", None)
                 return await self._async_validate_and_finish(client, store, session, pending)
+            except AuthNetworkError as exc:
+                detail = self._record_error("token login", exc, pending)
+                await self._async_close_client(client)
+                errors["base"] = "cannot_connect"
             except AuthError as exc:
-                LOGGER.warning("Meu VW token login failed: %s", exc)
+                detail = self._record_error("token login", exc, pending)
                 await self._async_close_client(client)
                 errors["base"] = "invalid_auth"
             except ApiError as exc:
-                LOGGER.warning("Meu VW API error: %s", exc)
+                detail = self._record_error("token login API", exc, pending)
                 await self._async_close_client(client)
                 errors["base"] = "cannot_connect"
-            except Exception:
-                LOGGER.exception("Unexpected error validating Meu VW token")
+            except Exception as exc:
+                detail = self._record_error("token login", exc, pending)
+                LOGGER.debug("Unexpected error validating Meu VW token", exc_info=True)
                 await self._async_close_client(client)
                 errors["base"] = "unknown"
-        return self._show_token_form(errors)
+        return self._show_token_form(errors, detail=detail)
+
+    async def async_step_browser(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Robust fallback: sign in via a real browser and paste the callback URL."""
+        errors: dict[str, str] = {}
+        detail = ""
+        if user_input is None:
+            return self._show_browser_form()
+        callback_url = _clean(user_input.get(_CONF_CALLBACK_URL))
+        if not callback_url:
+            errors[_CONF_CALLBACK_URL] = "credentials_required"
+            return self._show_browser_form(errors, refresh_url=True)
+        expected_state = getattr(self, "_browser_state", None)
+        if not expected_state:
+            self._new_browser_signin()
+            expected_state = self._browser_state
+        pending = {
+            CONF_USERNAME: "",
+            CONF_PASSWORD: "",
+            CONF_SESSION_TOKEN: "",
+            CONF_REGION: DEFAULT_REGION,
+            CONF_VIN: "",
+            CONF_ENABLE_COMMANDS: True,
+            "source": "browser",
+            "reauth": False,
+        }
+        client, store = _build_client(
+            username="",
+            password="",
+            session_token="",
+            region=DEFAULT_REGION,
+            mock=False,
+        )
+        auth = getattr(client, "auth", None)
+        complete = getattr(auth, "complete_manual_callback", None)
+        try:
+            if not callable(complete):
+                raise AuthError("browser sign-in callback exchange is not available")
+            session = await self.hass.async_add_executor_job(
+                partial(
+                    complete,
+                    callback_url,
+                    expected_state=expected_state,
+                )
+            )
+            if not isinstance(session, Session):
+                raise AuthError("browser sign-in did not return a valid VW session")
+            token_seed = session.refresh_token or session.access_token
+            digest = hashlib.sha256(token_seed.encode("utf-8")).hexdigest()[:12]
+            await self.async_set_unique_id(f"browser-{digest}")
+            self._abort_if_unique_id_configured()
+            await self._async_apply_session(client, store, session)
+            return await self._async_validate_and_finish(client, store, session, pending)
+        except AuthNetworkError as exc:
+            detail = self._record_error("browser callback", exc, pending)
+            await self._async_close_client(client)
+            errors["base"] = "cannot_connect"
+        except AuthError as exc:
+            detail = self._record_error("browser callback", exc, pending)
+            await self._async_close_client(client)
+            errors["base"] = "invalid_auth"
+        except ApiError as exc:
+            detail = self._record_error("browser callback API", exc, pending)
+            await self._async_close_client(client)
+            errors["base"] = "cannot_connect"
+        except Exception as exc:
+            detail = self._record_error("browser callback", exc, pending)
+            LOGGER.debug("Unexpected error completing browser sign-in", exc_info=True)
+            await self._async_close_client(client)
+            errors["base"] = "unknown"
+        return self._show_browser_form(errors, detail=detail, refresh_url=True)
 
     async def async_step_credentials(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """The primary onboarding: Meu VW e-mail and password only."""
         errors: dict[str, str] = {}
+        detail = ""
         if user_input is not None:
             username = _clean(user_input.get(CONF_USERNAME))
             # Passwords are kept verbatim (do not strip whitespace).
@@ -649,37 +850,49 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         client, username, password
                     )
                     return await self._async_handle_interactive_outcome(outcome)
+                except AuthNetworkError as exc:
+                    detail = self._record_error("interactive login start", exc, pending)
+                    await self._async_close_client(client)
+                    return self._show_credentials_form({"base": "cannot_connect"}, detail=detail)
                 except AuthError as exc:
-                    LOGGER.warning("Meu VW interactive login failed: %s", exc)
+                    detail = self._record_error("interactive login start", exc, pending)
                     await self._async_close_client(client)
-                    return self._show_credentials_form({"base": "invalid_auth"})
+                    return self._show_credentials_form({"base": "invalid_auth"}, detail=detail)
                 except ApiError as exc:
-                    LOGGER.warning("Meu VW API error: %s", exc)
+                    detail = self._record_error("interactive login start API", exc, pending)
                     await self._async_close_client(client)
-                    return self._show_credentials_form({"base": "cannot_connect"})
-                except Exception:
-                    LOGGER.exception("Unexpected error starting Meu VW interactive login")
+                    return self._show_credentials_form({"base": "cannot_connect"}, detail=detail)
+                except Exception as exc:
+                    detail = self._record_error("interactive login start", exc, pending)
+                    LOGGER.debug(
+                        "Unexpected error starting Meu VW interactive login", exc_info=True
+                    )
                     await self._async_close_client(client)
-                    return self._show_credentials_form({"base": "unknown"})
+                    return self._show_credentials_form({"base": "unknown"}, detail=detail)
 
             try:
                 await self.hass.async_add_executor_job(client.login)
                 session = getattr(client, "session", None)
                 return await self._async_validate_and_finish(client, store, session, pending)
+            except AuthNetworkError as exc:
+                detail = self._record_error("login", exc, pending)
+                await self._async_close_client(client)
+                errors["base"] = "cannot_connect"
             except AuthError as exc:
-                LOGGER.warning("Meu VW login failed: %s", exc)
+                detail = self._record_error("login", exc, pending)
                 await self._async_close_client(client)
                 errors["base"] = "invalid_auth"
             except ApiError as exc:
-                LOGGER.warning("Meu VW API error: %s", exc)
+                detail = self._record_error("login API", exc, pending)
                 await self._async_close_client(client)
                 errors["base"] = "cannot_connect"
-            except Exception:
-                LOGGER.exception("Unexpected error validating Meu VW credentials")
+            except Exception as exc:
+                detail = self._record_error("login", exc, pending)
+                LOGGER.debug("Unexpected error validating Meu VW credentials", exc_info=True)
                 await self._async_close_client(client)
                 errors["base"] = "unknown"
 
-        return self._show_credentials_form(errors)
+        return self._show_credentials_form(errors, detail=detail)
 
     async def async_step_interactive(
         self, user_input: dict[str, Any] | None = None
@@ -699,27 +912,36 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             for safe_key, raw_name in field_map.items()
             if safe_key in user_input
         }
+        pending = getattr(self, "_interactive_pending", {})
         try:
             outcome = await self.hass.async_add_executor_job(interaction.submit, values)
+        except AuthNetworkError as exc:
+            detail = self._record_error("interactive step", exc, pending)
+            return self._show_interactive_step(step, {"base": "cannot_connect"}, detail=detail)
         except AuthError as exc:
-            LOGGER.warning("Meu VW interactive step failed: %s", exc)
-            return self._show_interactive_step(step, {"base": "invalid_auth"})
+            detail = self._record_error("interactive step", exc, pending)
+            return self._show_interactive_step(step, {"base": "invalid_auth"}, detail=detail)
         except ApiError as exc:
-            LOGGER.warning("Meu VW interactive API error: %s", exc)
-            return self._show_interactive_step(step, {"base": "cannot_connect"})
-        except Exception:
-            LOGGER.exception("Unexpected error during Meu VW interactive step")
-            return self._show_interactive_step(step, {"base": "unknown"})
+            detail = self._record_error("interactive step API", exc, pending)
+            return self._show_interactive_step(step, {"base": "cannot_connect"}, detail=detail)
+        except Exception as exc:
+            detail = self._record_error("interactive step", exc, pending)
+            LOGGER.debug("Unexpected error during Meu VW interactive step", exc_info=True)
+            return self._show_interactive_step(step, {"base": "unknown"}, detail=detail)
         try:
             return await self._async_handle_interactive_outcome(outcome)
+        except AuthNetworkError as exc:
+            detail = self._record_error("interactive step", exc, pending)
+            return self._show_interactive_step(step, {"base": "cannot_connect"}, detail=detail)
         except AuthError as exc:
-            LOGGER.warning("Meu VW interactive step failed: %s", exc)
-            return self._show_interactive_step(step, {"base": "invalid_auth"})
+            detail = self._record_error("interactive step", exc, pending)
+            return self._show_interactive_step(step, {"base": "invalid_auth"}, detail=detail)
 
     async def async_step_manual_auth(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        detail = ""
         manual = getattr(self, "_interactive_manual", None)
         pending = dict(getattr(self, "_interactive_pending", {}) or {})
         if manual is None and not pending:
@@ -752,19 +974,24 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._interactive_store = store
                 self._interactive_pending = new_pending
                 return await self._async_validate_and_finish(client, store, session, new_pending)
+            except AuthNetworkError as exc:
+                detail = self._record_error("manual session token", exc, new_pending)
+                await self._async_close_client(client)
+                errors["base"] = "cannot_connect"
             except AuthError as exc:
-                LOGGER.warning("Meu VW session token validation failed: %s", exc)
+                detail = self._record_error("manual session token", exc, new_pending)
                 await self._async_close_client(client)
                 errors["base"] = "invalid_auth"
             except ApiError as exc:
-                LOGGER.warning("Meu VW API error: %s", exc)
+                detail = self._record_error("manual session token API", exc, new_pending)
                 await self._async_close_client(client)
                 errors["base"] = "cannot_connect"
-            except Exception:
-                LOGGER.exception("Unexpected error validating Meu VW session token")
+            except Exception as exc:
+                detail = self._record_error("manual session token", exc, new_pending)
+                LOGGER.debug("Unexpected error validating Meu VW session token", exc_info=True)
                 await self._async_close_client(client)
                 errors["base"] = "unknown"
-        return self._show_manual_step(manual, errors)
+        return self._show_manual_step(manual, errors, detail=detail)
 
     async def _async_fetch_terms(self, client: Any) -> tuple[dict[str, Any], bool]:
         fetch = getattr(client, "fetch_carnet_terms", None)
@@ -884,6 +1111,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        detail = ""
         entry = getattr(self, "_reauth_entry", None)
         if entry is None:
             return self.async_abort(reason="reauth_failed")
@@ -927,16 +1155,23 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             client, username, password
                         )
                         return await self._async_handle_interactive_outcome(outcome)
+                    except AuthNetworkError as exc:
+                        detail = self._record_error("interactive reauth", exc, pending)
+                        await self._async_close_client(client)
+                        errors["base"] = "cannot_connect"
                     except AuthError as exc:
-                        LOGGER.warning("Meu VW interactive reauth failed: %s", exc)
+                        detail = self._record_error("interactive reauth", exc, pending)
                         await self._async_close_client(client)
                         errors["base"] = "invalid_auth"
                     except ApiError as exc:
-                        LOGGER.warning("Meu VW API error: %s", exc)
+                        detail = self._record_error("interactive reauth API", exc, pending)
                         await self._async_close_client(client)
                         errors["base"] = "cannot_connect"
-                    except Exception:
-                        LOGGER.exception("Unexpected error during Meu VW interactive reauth")
+                    except Exception as exc:
+                        detail = self._record_error("interactive reauth", exc, pending)
+                        LOGGER.debug(
+                            "Unexpected error during Meu VW interactive reauth", exc_info=True
+                        )
                         await self._async_close_client(client)
                         errors["base"] = "unknown"
                 else:
@@ -946,18 +1181,25 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         return await self._async_validate_and_finish(
                             client, store, session, pending
                         )
-                    except AuthError:
-                        await self._async_close_client(client)
-                        errors["base"] = "invalid_auth"
-                    except ApiError:
+                    except AuthNetworkError as exc:
+                        detail = self._record_error("reauth", exc, pending)
                         await self._async_close_client(client)
                         errors["base"] = "cannot_connect"
-                    except Exception:
-                        LOGGER.exception("Unexpected error during Meu VW reauth")
+                    except AuthError as exc:
+                        detail = self._record_error("reauth", exc, pending)
+                        await self._async_close_client(client)
+                        errors["base"] = "invalid_auth"
+                    except ApiError as exc:
+                        detail = self._record_error("reauth API", exc, pending)
+                        await self._async_close_client(client)
+                        errors["base"] = "cannot_connect"
+                    except Exception as exc:
+                        detail = self._record_error("reauth", exc, pending)
+                        LOGGER.debug("Unexpected error during Meu VW reauth", exc_info=True)
                         await self._async_close_client(client)
                         errors["base"] = "unknown"
 
-        return self._show_reauth_form(entry, errors)
+        return self._show_reauth_form(entry, errors, detail=detail)
 
     @staticmethod
     @callback

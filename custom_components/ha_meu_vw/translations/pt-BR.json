@@ -7,12 +7,13 @@
         "menu_options": {
           "credentials": "Conta Meu VW (e-mail e senha)",
           "token": "Avançado: colar um refresh token",
-          "mock": "Veículo de demonstração (offline, sem conta)"
+          "mock": "Veículo de demonstração (offline, sem conta)",
+          "browser": "Avançado: login no navegador (colar URL de retorno)"
         }
       },
       "interactive": {
         "title": "Verificação do VW ID",
-        "description": "Conclua a etapa solicitada do VW ID. Página: {title}. {message} Endereço da página: {url}. Campos: {fields}.",
+        "description": "Conclua a etapa solicitada do VW ID. Página: {title}. {message} Endereço da página: {url}. Campos: {fields}. Último erro do VW: {error_detail}.",
         "data": {
           "email": "E-mail",
           "password": "Senha",
@@ -25,7 +26,7 @@
       },
       "manual_auth": {
         "title": "Verificação manual do VW ID",
-        "description": "O VW ID exige interação manual. Página: {title}. {message} Endereço da página: {url}. {instructions}",
+        "description": "O VW ID exige interação manual. Página: {title}. {message} Endereço da página: {url}. {instructions}. Último erro do VW: {error_detail}.",
         "data": {
           "session_token": "Refresh token do aplicativo oficial"
         },
@@ -49,7 +50,7 @@
       },
       "reauth_confirm": {
         "title": "Reautenticar Meu VW",
-        "description": "Informe a senha atual do Meu VW para {name} (ou um refresh token, se preferir).",
+        "description": "Informe a senha atual do Meu VW para {name} (ou um refresh token, se preferir). Último erro do VW: {error_detail}.",
         "data": {
           "username": "E-mail Meu VW",
           "password": "Senha Meu VW",
@@ -58,7 +59,7 @@
       },
       "credentials": {
         "title": "Entrar no Meu VW",
-        "description": "Informe o e-mail e a senha que você usa no aplicativo oficial Meu VW. A descoberta de veículos, a renovação do token e eventuais páginas de verificação do VW ID ou termos são tratadas automaticamente.",
+        "description": "Informe o e-mail e a senha que você usa no aplicativo oficial Meu VW. A descoberta de veículos, a renovação do token e eventuais páginas de verificação do VW ID ou termos são tratadas automaticamente. Último erro do VW: {error_detail}.",
         "data": {
           "username": "E-mail Meu VW",
           "password": "Senha Meu VW"
@@ -70,19 +71,29 @@
       },
       "token": {
         "title": "Refresh token (avançado)",
-        "description": "Cole um refresh token do aplicativo oficial Meu VW ou de um login no navegador. Use se o VW ID exibir CAPTCHA, widget só com JavaScript ou aprovação de dispositivo que não possa ser concluída aqui.",
+        "description": "Cole um refresh token do aplicativo oficial Meu VW ou de um login no navegador. Use se o VW ID exibir CAPTCHA, widget só com JavaScript ou aprovação de dispositivo que não possa ser concluída aqui. Último erro do VW: {error_detail}.",
         "data": {
           "session_token": "Refresh token"
         },
         "data_description": {
           "session_token": "Refresh token copiado do aplicativo oficial ou sessão do navegador; fica salvo apenas no Home Assistant."
         }
+      },
+      "browser": {
+        "title": "Login no navegador (avançado)",
+        "description": "Abra a URL de autorização abaixo em um navegador, entre com sua conta Meu VW e cole a URL de retorno final da barra de endereços (ela contém parâmetros code ou refresh_token). Use se o login por e-mail/senha for bloqueado por CAPTCHA, MFA ou páginas anti-bot. URL de autorização: {authorize_url}. Último erro do VW: {error_detail}.",
+        "data": {
+          "callback_url": "URL de retorno do navegador"
+        },
+        "data_description": {
+          "callback_url": "Cole a URL de redirecionamento final completa após entrar; ela é processada localmente e pode conter um código de uso único ou refresh token."
+        }
       }
     },
     "error": {
       "credentials_required": "Informe o valor obrigatório.",
-      "invalid_auth": "O VW rejeitou o e-mail/senha ou exige verificação. Confira as credenciais no aplicativo oficial, aguarde alguns minutos se houver limite de tentativas ou use Avançado para colar um refresh token.",
-      "cannot_connect": "Não foi possível acessar a API Meu VW. Verifique a internet do Home Assistant e tente novamente.",
+      "invalid_auth": "O VW rejeitou o e-mail/senha ou exige verificação. Confira as credenciais no aplicativo oficial, aguarde alguns minutos se houver limite de tentativas ou use Avançado: login no navegador / refresh token. Veja o detalhe diagnóstico no formulário e nos logs do Home Assistant.",
+      "cannot_connect": "Não foi possível acessar o serviço de identidade/API Meu VW (rede, TLS ou timeout). Verifique a internet do Home Assistant e tente novamente; veja o detalhe diagnóstico no formulário e nos logs.",
       "no_vehicles": "O login funcionou, mas nenhum veículo foi retornado. Adicione o carro no aplicativo oficial Meu VW e confirme que o Carro Conectado está ativo.",
       "terms_unavailable": "Não foi possível carregar os termos do Carro Conectado. Tente novamente ou use o refresh token como alternativa.",
       "terms_accept_failed": "Não foi possível aceitar os termos do Carro Conectado; tente novamente.",

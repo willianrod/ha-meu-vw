@@ -7,12 +7,13 @@
         "menu_options": {
           "credentials": "Meu VW account (e-mail and password)",
           "token": "Advanced: paste a refresh token",
-          "mock": "Mock demo vehicle (offline, no account)"
+          "mock": "Mock demo vehicle (offline, no account)",
+          "browser": "Advanced: browser sign-in (paste callback URL)"
         }
       },
       "interactive": {
         "title": "VW ID verification",
-        "description": "Complete the requested VW ID step. Page: {title}. {message} Page address: {url}. Fields: {fields}.",
+        "description": "Complete the requested VW ID step. Page: {title}. {message} Page address: {url}. Fields: {fields}. Last VW error: {error_detail}.",
         "data": {
           "email": "E-mail",
           "password": "Password",
@@ -25,7 +26,7 @@
       },
       "manual_auth": {
         "title": "Manual VW ID verification",
-        "description": "VW ID requires manual interaction. Page: {title}. {message} Page address: {url}. {instructions}",
+        "description": "VW ID requires manual interaction. Page: {title}. {message} Page address: {url}. {instructions}. Last VW error: {error_detail}.",
         "data": {
           "session_token": "Refresh token from the official app"
         },
@@ -49,7 +50,7 @@
       },
       "reauth_confirm": {
         "title": "Re-authenticate Meu VW",
-        "description": "Enter your current Meu VW password for {name} (or a refresh token if you prefer).",
+        "description": "Enter your current Meu VW password for {name} (or a refresh token if you prefer). Last VW error: {error_detail}.",
         "data": {
           "username": "Meu VW e-mail",
           "password": "Meu VW password",
@@ -58,7 +59,7 @@
       },
       "credentials": {
         "title": "Sign in to Meu VW",
-        "description": "Enter the e-mail and password you use in the official Meu VW app. Vehicle discovery, token renewal and any VW ID verification or terms pages are handled automatically.",
+        "description": "Enter the e-mail and password you use in the official Meu VW app. Vehicle discovery, token renewal and any VW ID verification or terms pages are handled automatically. Last VW error: {error_detail}.",
         "data": {
           "username": "Meu VW e-mail",
           "password": "Meu VW password"
@@ -70,19 +71,29 @@
       },
       "token": {
         "title": "Refresh token (advanced)",
-        "description": "Paste a refresh token from the official Meu VW app or a browser login. Use this if VW ID shows a CAPTCHA, JavaScript-only widget or device-approval page that cannot be completed here.",
+        "description": "Paste a refresh token from the official Meu VW app or a browser login. Use this if VW ID shows a CAPTCHA, JavaScript-only widget or device-approval page that cannot be completed here. Last VW error: {error_detail}.",
         "data": {
           "session_token": "Refresh token"
         },
         "data_description": {
           "session_token": "Refresh token copied from the official app or browser session; stored only in Home Assistant."
         }
+      },
+      "browser": {
+        "title": "Browser sign-in (advanced)",
+        "description": "Open the authorize URL below in a browser, sign in with your Meu VW account, then paste the final callback URL from the address bar (it contains code or refresh_token parameters). Use this if e-mail/password is blocked by CAPTCHA, MFA or anti-bot pages. Authorize URL: {authorize_url}. Last VW error: {error_detail}.",
+        "data": {
+          "callback_url": "Callback URL from the browser"
+        },
+        "data_description": {
+          "callback_url": "Paste the complete final redirect URL after signing in; it is processed locally and may contain a one-time code or refresh token."
+        }
       }
     },
     "error": {
       "credentials_required": "Enter the required value.",
-      "invalid_auth": "VW rejected the e-mail/password or requires verification. Check your credentials in the official app, wait a few minutes if rate-limited, or use Advanced to paste a refresh token.",
-      "cannot_connect": "Could not reach the Meu VW API. Check Home Assistant internet access and try again.",
+      "invalid_auth": "VW rejected the e-mail/password or requires verification. Check your credentials in the official app, wait a few minutes if rate-limited, or use Advanced: browser sign-in / refresh token. See the diagnostic detail on the form and Home Assistant logs.",
+      "cannot_connect": "Could not reach the Meu VW identity/API service (network, TLS or timeout). Check Home Assistant internet access and try again; see the diagnostic detail on the form and logs.",
       "no_vehicles": "Login succeeded, but no vehicles were returned. Add your car in the official Meu VW app and make sure Carro Conectado is active.",
       "terms_unavailable": "Could not load the Carro Conectado terms. Retry, or use the refresh token fallback if the problem persists.",
       "terms_accept_failed": "Could not accept the Carro Conectado terms; please try again.",

@@ -73,6 +73,18 @@ DEFAULT_SCOPE = "openid profile address cars phone"
 DEFAULT_RESPONSE_TYPE = "code id_token token"
 DEFAULT_UI_LOCALES = "pt-BR"
 
+# Browser/Android WebView-like headers for the IdP HTML flow. The VW ID IDKit
+# pages are served to a mobile WebView; using browser headers and Origin/Referer
+# on form posts matches the real client and avoids anti-bot/CSRF rejections.
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+)
+DEFAULT_ACCEPT_LANGUAGE = "pt-BR,pt;q=0.9,en;q=0.8"
+DEFAULT_ACCEPT = (
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+)
+
 # The app stores ``valid_time_token = now + (expires_in - 10) * 1000``.
 TOKEN_EXPIRY_LEEWAY_SECONDS = 10
 _MAX_LOGIN_REDIRECTS = 12
@@ -115,7 +127,28 @@ _CHALLENGE_HINT = (
 
 
 class AuthError(RuntimeError):
-    """Raised when authentication or token refresh fails."""
+    """Raised when authentication or token refresh fails.
+
+    Optional ``status_code`` / ``error_code`` / ``stage`` attributes carry
+    diagnostic context for logs and the config flow without including secrets.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        stage: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.error_code = error_code
+        self.stage = stage
+
+
+class AuthNetworkError(AuthError):
+    """Raised when a VW IdP/API request fails before an HTTP response arrives."""
 
 
 class SessionStoreError(RuntimeError):
@@ -520,13 +553,41 @@ def _sanitize_text(value: Any, limit: int = _MAX_ERROR_TEXT) -> str:
     if value is None:
         return ""
     text = str(value)
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", text)
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     # Strip control characters defensively.
     text = "".join(ch for ch in text if ch.isprintable())
     if len(text) > limit:
-        return text[: limit - 3].rstrip() + "..."
-    return text
+        text = text[: limit - 3].rstrip() + "..."
+    return _redact_error_text(text)
+
+
+def _redact_error_text(text: str) -> str:
+    """Redact token-like query/form values and JWT-like blobs from diagnostics."""
+    redacted = re.sub(
+        r"(?i)\b(password|senha|passcode|pin|token|code|otp|secret|refresh_token|"
+        r"access_token|id_token|session_token)=([^&\s\"'<>]+)",
+        r"\1=***",
+        str(text),
+    )
+    redacted = re.sub(
+        r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}", "***", redacted
+    )
+    return redacted
+
+
+def _visible_text(html: str, limit: int = 300) -> str:
+    """Extract short visible/title text from an HTML error page."""
+    title = re.search(r"(?is)<title[^>]*>(.*?)</title>", html or "")
+    body = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html or "")
+    body = re.sub(r"(?s)<[^>]+>", " ", body)
+    body = re.sub(r"\s+", " ", body).strip()
+    if title and title.group(1).strip():
+        title_text = re.sub(r"\s+", " ", title.group(1)).strip()
+        if title_text.lower() not in body.lower():
+            body = f"{title_text}: {body}"
+    return _sanitize_text(body, limit)
 
 
 def _idk_error(idk: Mapping[str, Any]) -> str:
@@ -579,12 +640,15 @@ def _error_from_response_body(response: requests.Response) -> str:
                     return _sanitize_text(candidate)
     text = ""
     try:
-        text = response.text or ""
+        raw_text = response.text or ""
     except Exception:  # pragma: no cover - defensive
-        text = ""
-    return (
-        _sanitize_text(text) or _sanitize_text(getattr(response, "reason", "")) or "request failed"
-    )
+        raw_text = ""
+    content_type = (response.headers.get("Content-Type") or "").lower()
+    if "html" in content_type or raw_text.lstrip().lower().startswith(("<!doctype", "<html")):
+        text = _visible_text(raw_text)
+    else:
+        text = _sanitize_text(raw_text)
+    return text or _sanitize_text(getattr(response, "reason", "")) or "request failed"
 
 
 _MANUAL_CHALLENGE_MARKERS: tuple[str, ...] = (
@@ -1287,6 +1351,7 @@ class VwAuthClient(AuthClient):
         nonce: str | None = None,
         identity_base_url: str | None = None,
         ui_locales: str = DEFAULT_UI_LOCALES,
+        user_agent: str | None = None,
     ) -> None:
         self.region = region
         self.client_id = (client_id or DEFAULT_CLIENT_ID).strip()
@@ -1298,6 +1363,7 @@ class VwAuthClient(AuthClient):
         self._state = state
         self._nonce = nonce
         self.ui_locales = ui_locales
+        self.user_agent = (user_agent or DEFAULT_USER_AGENT).strip() or DEFAULT_USER_AGENT
         base = (identity_base_url or DEFAULT_IDENTITY_BASE_URL).strip()
         if not base.endswith("/"):
             base += "/"
@@ -1306,7 +1372,7 @@ class VwAuthClient(AuthClient):
         if parsed.scheme != "https" or not parsed.netloc:
             raise AuthError("identity_base_url must be an https URL")
         self.identity_origin = f"{parsed.scheme}://{parsed.netloc}"
-        self.authorize_url = urljoin(base, AUTHORIZE_PATH)
+        self.authorize_endpoint = urljoin(base, AUTHORIZE_PATH)
         self.token_url = urljoin(base, TOKEN_PATH)
         self.revoke_url = urljoin(base, "v1/revoke")
         self.logout_endpoint = urljoin(base, "v1/logout")
@@ -1325,7 +1391,7 @@ class VwAuthClient(AuthClient):
         query = "&".join(
             f"{quote(key, safe='')}={quote(str(value), safe='@/:')}" for key, value in params
         )
-        return f"{self.authorize_url}?{query}"
+        return f"{self.authorize_endpoint}?{query}"
 
     def login(self, username: str, password: str) -> Session:
         """Run the headless IDKit login flow and return a fresh session."""
@@ -1578,6 +1644,68 @@ class VwAuthClient(AuthClient):
         query = f"state={quote(state, safe='')}&id_token_hint={quote(id_token or '', safe='')}"
         return f"{self.logout_endpoint}?&{query}"
 
+    def authorize_url(self, *, state: str | None = None, nonce: str | None = None) -> str:
+        """Build the VW ID authorize URL (for browser sign-in fallback)."""
+        return self._build_authorize_url(
+            state or self._state or secrets.token_urlsafe(24),
+            nonce or self._nonce or secrets.token_urlsafe(24),
+        )
+
+    def complete_manual_callback(
+        self,
+        callback_url: str,
+        *,
+        expected_state: str | None = None,
+    ) -> Session:
+        """Complete login from a callback URL pasted by the user.
+
+        Accepts a full ``myvw://callback?...`` / fragment URL (or an OAuth
+        redirect URL containing ``code=``/``refresh_token=``). Exchanges an
+        authorization code or refreshes with a refresh token; never logs the
+        callback URL or token values.
+        """
+        text = str(callback_url or "").strip().strip('"').strip("'")
+        if not text:
+            raise AuthError("VW callback URL is empty")
+        params = self._parse_callback(text)
+        if not params:
+            # Browsers sometimes percent-encode the whole redirect URL.
+            from urllib.parse import unquote
+
+            params = self._parse_callback(unquote(text))
+        if not params and "=" in text:
+            # Tolerate a bare query/fragment copied without the scheme prefix.
+            params = self._parse_callback("myvw://callback?" + text.lstrip("?#"))
+        LOGGER.debug("VW manual callback parsed keys: %s", ", ".join(sorted(params)) or "none")
+        if expected_state and params.get("state") and params["state"] != expected_state:
+            raise AuthError(
+                "VW callback state does not match this sign-in attempt; restart the browser sign-in"
+            )
+        callback_error = params.get("error")
+        if callback_error:
+            description = params.get("error_description")
+            detail = _sanitize_text(description) if description else ""
+            error_code = _sanitize_text(callback_error)
+            message = f"VW login callback returned an error ({error_code})"
+            if detail and detail != error_code:
+                message += f": {detail}"
+            raise AuthError(message, error_code=error_code, stage="callback")
+        code = params.get("code")
+        if code:
+            token_payload = self._token_request(
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": DEFAULT_REDIRECT_URI,
+                },
+                context="manual callback authorization code exchange",
+            )
+            return self._session_from_payload(token_payload, callback_params=params)
+        refresh_token = params.get("refresh_token")
+        if refresh_token:
+            return self.refresh(Session(access_token="", refresh_token=refresh_token))
+        raise AuthError("VW callback URL did not contain an authorization code or refresh_token")
+
     def start_interactive_login(self, username: str = "", password: str = "") -> InteractiveLogin:
         """Create an :class:`InteractiveLogin` state machine for this client."""
         return InteractiveLogin(self, username=username, password=password)
@@ -1587,6 +1715,43 @@ class VwAuthClient(AuthClient):
         self._http.close()
 
     # -- internals ------------------------------------------------------------
+    def _browser_headers(
+        self,
+        *,
+        data: Mapping[str, str] | None,
+        referer: str | None,
+        extra: Mapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "User-Agent": self.user_agent,
+            "Accept": DEFAULT_ACCEPT,
+            "Accept-Language": DEFAULT_ACCEPT_LANGUAGE,
+            "Upgrade-Insecure-Requests": "1",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-User": "?1",
+            "Sec-Fetch-Site": "same-origin" if referer else "none",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            headers["Origin"] = self.identity_origin
+        if referer:
+            headers["Referer"] = referer
+        if extra:
+            headers.update(extra)
+        return headers
+
+    @staticmethod
+    def _loggable_url(url: str) -> str:
+        """URL for debug logs without query/fragment (may carry OAuth codes)."""
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return "<invalid-url>"
+        if not parsed.scheme or not parsed.netloc:
+            return parsed.path or "<url>"
+        return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+
     def _request(
         self,
         method: str,
@@ -1596,19 +1761,46 @@ class VwAuthClient(AuthClient):
         params: Mapping[str, str] | None = None,
         context: str = "request",
         timeout: float | None = None,
+        referer: str | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> requests.Response:
-        del context  # context is included only in exception messages by callers
+        request_headers = self._browser_headers(data=data, referer=referer, extra=headers)
         try:
-            return self._http.request(
+            response = self._http.request(
                 method,
                 url,
                 data=data,
                 params=params,
+                headers=request_headers,
                 timeout=timeout or self.timeout,
                 allow_redirects=False,
             )
         except requests.RequestException as exc:
-            raise AuthError(f"VW {method} request failed: {exc.__class__.__name__}: {exc}") from exc
+            LOGGER.debug(
+                "VW IdP %s %s network error (%s): %s",
+                method,
+                self._loggable_url(url),
+                context,
+                exc.__class__.__name__,
+            )
+            raise AuthNetworkError(
+                f"VW {method} request failed: {exc.__class__.__name__}: {exc}",
+                stage=context,
+            ) from exc
+        LOGGER.debug(
+            "VW IdP %s %s (%s) -> HTTP %s",
+            method,
+            self._loggable_url(url),
+            context,
+            response.status_code,
+        )
+        if response.status_code >= 400:
+            LOGGER.debug(
+                "VW IdP error body (%s): %s",
+                context,
+                _error_from_response_body(response),
+            )
+        return response
 
     def _raise_for_status(self, response: requests.Response, context: str) -> None:
         if response.status_code < 400:
@@ -1618,9 +1810,15 @@ class VwAuthClient(AuthClient):
             raise AuthError(
                 f"{context} failed (HTTP 401): client authentication failed — "
                 f"the embedded app client secret may have rotated; set the "
-                f"client_secret option ({detail})"
+                f"client_secret option ({detail})",
+                status_code=401,
+                stage=context,
             )
-        raise AuthError(f"{context} failed (HTTP {response.status_code}): {detail}")
+        raise AuthError(
+            f"{context} failed (HTTP {response.status_code}): {detail}",
+            status_code=response.status_code,
+            stage=context,
+        )
 
     def _follow_https_redirects(
         self, response: requests.Response
@@ -1633,31 +1831,47 @@ class VwAuthClient(AuthClient):
             location = current.headers.get("Location") or current.headers.get("location")
             if not location:
                 raise AuthError(
-                    f"VW redirect response (HTTP {current.status_code}) has no Location header"
+                    f"VW redirect response (HTTP {current.status_code}) has no Location header",
+                    status_code=current.status_code,
+                    stage="redirect",
                 )
             target = urljoin(current.url or self.identity_origin + "/", location)
             parsed = urlsplit(target)
             scheme = parsed.scheme.lower()
             if scheme not in ("http", "https"):
+                LOGGER.debug("VW login redirect reached custom-scheme callback (%s)", parsed.scheme)
                 return current, target
             if scheme != "https":
                 raise AuthError(
-                    f"refusing insecure HTTP redirect during VW login: {parsed.scheme}://{parsed.netloc}"
+                    f"refusing insecure HTTP redirect during VW login: {parsed.scheme}://{parsed.netloc}",
+                    stage="redirect",
                 )
-            current = self._request("GET", target, context="login redirect")
+            LOGGER.debug(
+                "VW login redirect HTTP %s %s -> %s",
+                current.status_code,
+                self._loggable_url(current.url or ""),
+                self._loggable_url(target),
+            )
+            current = self._request(
+                "GET",
+                target,
+                context="login redirect",
+                referer=current.url,
+            )
             self._raise_for_status(current, "VW login redirect")
-        raise AuthError("too many redirects during VW login")
+        raise AuthError("too many redirects during VW login", stage="redirect")
 
     def _identity_action_url(self, action: str, page_url: str) -> str:
         if not action:
-            raise AuthError("VW login page returned an empty form action")
+            raise AuthError("VW login page returned an empty form action", stage="form")
         target = urljoin(page_url or self.identity_origin + "/", action)
         parsed = urlsplit(target)
         origin = urlsplit(self.identity_origin)
         if parsed.scheme.lower() != "https" or parsed.netloc.lower() != origin.netloc.lower():
             raise AuthError(
                 "refusing to submit VW login form to an unexpected host "
-                f"({parsed.scheme}://{parsed.netloc}); expected {origin.netloc}"
+                f"({parsed.scheme}://{parsed.netloc}); expected {origin.netloc}",
+                stage="form",
             )
         return target
 
@@ -1683,13 +1897,19 @@ class VwAuthClient(AuthClient):
                 self.token_url,
                 data=dict(form),
                 auth=HTTPBasicAuth(self.client_id, self.client_secret),
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "application/json",
+                    "User-Agent": self.user_agent,
+                },
                 timeout=self.timeout,
                 allow_redirects=False,
             )
         except requests.RequestException as exc:
-            raise AuthError(
-                f"VW token {context} failed: network error ({exc.__class__.__name__})"
+            LOGGER.debug("VW token %s network error (%s)", context, exc.__class__.__name__)
+            raise AuthNetworkError(
+                f"VW token {context} failed: network error ({exc.__class__.__name__})",
+                stage="token",
             ) from exc
 
         try:
@@ -1697,6 +1917,7 @@ class VwAuthClient(AuthClient):
         except ValueError:
             body = None
 
+        LOGGER.debug("VW token %s -> HTTP %s", context, response.status_code)
         if response.status_code >= 400:
             error_code = ""
             description = ""
@@ -1704,34 +1925,56 @@ class VwAuthClient(AuthClient):
                 raw_error = body.get("error")
                 raw_desc = body.get("error_description")
                 if isinstance(raw_error, str):
-                    error_code = raw_error.strip()
+                    error_code = _sanitize_text(raw_error)
                 if isinstance(raw_desc, str):
                     description = _sanitize_text(raw_desc)
             if not description:
                 description = _error_from_response_body(response)
+            LOGGER.debug(
+                "VW token %s error: %s%s",
+                context,
+                f"{error_code}: " if error_code else "",
+                description,
+            )
             if response.status_code == 401 and error_code == "invalid_client":
                 raise AuthError(
                     "VW token endpoint rejected the client credentials "
                     "(invalid_client, HTTP 401): the embedded app client secret may "
-                    "have rotated; set the client_secret option"
+                    "have rotated; set the client_secret option",
+                    status_code=401,
+                    error_code=error_code,
+                    stage="token",
                 )
             if error_code == "invalid_grant":
                 if form.get("grant_type") == "refresh_token":
                     raise AuthError(
                         "VW refresh token rejected or expired (invalid_grant): "
                         f"{description}; sign in again with username/password or "
-                        "update session_token with a fresh refresh token"
+                        "update session_token with a fresh refresh token",
+                        status_code=response.status_code,
+                        error_code=error_code,
+                        stage="token",
                     )
                 raise AuthError(
-                    f"VW authorization code rejected (invalid_grant): {description}; retry login"
+                    f"VW authorization code rejected (invalid_grant): {description}; retry login",
+                    status_code=response.status_code,
+                    error_code=error_code,
+                    stage="token",
                 )
             label = f"{error_code}: " if error_code else ""
             raise AuthError(
-                f"VW token {context} failed (HTTP {response.status_code}): {label}{description}"
+                f"VW token {context} failed (HTTP {response.status_code}): {label}{description}",
+                status_code=response.status_code,
+                error_code=error_code or None,
+                stage="token",
             )
 
         if not isinstance(body, Mapping):
-            raise AuthError(f"VW token {context} returned an unexpected response (not JSON object)")
+            raise AuthError(
+                f"VW token {context} returned an unexpected response (not JSON object)",
+                status_code=response.status_code,
+                stage="token",
+            )
         return body
 
     @staticmethod
@@ -1866,6 +2109,8 @@ class InteractiveLogin:
         self._password = password
         self._step: InteractiveLoginStep | None = None
         self._secrets: set[str] = set()
+        self._last_http_status: int | None = None
+        self._last_page_url: str | None = None
         if self._password:
             self._secrets.add(self._password)
         if client.client_secret:
@@ -1894,9 +2139,18 @@ class InteractiveLogin:
         authorize_url = self._client._build_authorize_url(state, nonce)
         try:
             response = self._client._request("GET", authorize_url, context="authorize request")
+            self._last_http_status = response.status_code
             self._client._raise_for_status(response, "VW authorize request")
             response, callback = self._client._follow_https_redirects(response)
+            self._last_http_status = response.status_code
+            self._last_page_url = response.url or authorize_url
+            LOGGER.debug(
+                "VW interactive start page: HTTP %s %s",
+                response.status_code,
+                self._client._loggable_url(response.url or authorize_url),
+            )
         except AuthError as exc:
+            self._log_error("start", exc)
             raise AuthError(self._scrub(str(exc))) from None
         if callback is not None:
             raise AuthError(
@@ -1928,7 +2182,9 @@ class InteractiveLogin:
                 continue
             data[field.name] = str(coerced) if coerced is not None else ""
         try:
-            response, callback = self._submit_form(step.action, step.method, data)
+            response, callback = self._submit_form(
+                step.action, step.method, data, referer=step.url or None
+            )
         except AuthError as exc:
             raise AuthError(self._scrub(str(exc))) from None
         if callback is not None:
@@ -1957,10 +2213,30 @@ class InteractiveLogin:
         except AuthError as exc:
             raise AuthError(self._scrub(str(exc))) from None
 
+    def _log_error(self, stage: str, exc: AuthError) -> None:
+        LOGGER.debug(
+            "VW interactive %s failed: %s: %s",
+            stage,
+            exc.__class__.__name__,
+            self._scrub(str(exc)),
+        )
+
     def _submit_form(
-        self, action_url: str, method: str, data: Mapping[str, str]
+        self,
+        action_url: str,
+        method: str,
+        data: Mapping[str, str],
+        *,
+        referer: str | None = None,
     ) -> tuple[requests.Response, str | None]:
         method_upper = "GET" if method.strip().lower() == "get" else "POST"
+        LOGGER.debug(
+            "VW interactive form submit %s %s (%d fields; names=%s)",
+            method_upper,
+            self._client._loggable_url(action_url),
+            len(data),
+            ",".join(sorted(str(name) for name in data)) or "none",
+        )
         try:
             response = self._client._request(
                 method_upper,
@@ -1968,13 +2244,23 @@ class InteractiveLogin:
                 data=None if method_upper == "GET" else dict(data),
                 params=dict(data) if method_upper == "GET" else None,
                 context="interactive form submission",
+                referer=referer,
             )
+            self._last_http_status = response.status_code
             self._client._raise_for_status(response, "VW interactive form submission")
             response, callback = self._client._follow_https_redirects(response)
+            self._last_http_status = response.status_code
             if callback is None:
+                self._last_page_url = response.url or action_url
                 self._client._raise_for_status(response, "VW interactive form submission")
         except AuthError as exc:
-            raise AuthError(self._scrub(str(exc))) from None
+            self._log_error("form submit", exc)
+            raise AuthError(
+                self._scrub(str(exc)),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+                stage=exc.stage,
+            ) from None
         return response, callback
 
     def _finish_callback(self, callback: str) -> Session:
@@ -1982,9 +2268,17 @@ class InteractiveLogin:
         for key in ("access_token", "id_token", "refresh_token", "code"):
             self._add_secret_value(callback_params.get(key))
         try:
-            return self._client._complete_callback(callback)
+            session = self._client._complete_callback(callback)
+            LOGGER.debug("VW interactive login completed callback and token exchange")
+            return session
         except AuthError as exc:
-            raise AuthError(self._scrub(str(exc))) from None
+            self._log_error("callback", exc)
+            raise AuthError(
+                self._scrub(str(exc)),
+                status_code=exc.status_code,
+                error_code=exc.error_code,
+                stage=exc.stage,
+            ) from None
 
     def _page_error(
         self,
@@ -2089,9 +2383,20 @@ class InteractiveLogin:
     ) -> Session | InteractiveLoginStep:
         page = _parse_interactive_page(html)
         idk = _parse_idk(html)
+        LOGGER.debug(
+            "VW interactive %s page: title=%r forms=%d status=%s",
+            stage,
+            self._scrub(str(page.get("title") or page.get("heading") or ""))[:120],
+            len(page.get("forms") or []),
+            self._last_http_status,
+        )
         error = self._page_error(html, page, idk)
         if error:
-            raise AuthError(self._scrub(f"VW login failed: {error}"))
+            raise AuthError(
+                self._scrub(f"VW login failed: {error}"),
+                status_code=self._last_http_status,
+                stage=stage,
+            )
         challenge = _challenge_kind(html, page)
         if challenge:
             return self._manual_step(page_url, page, challenge)
@@ -2134,16 +2439,54 @@ class InteractiveLogin:
         if self._password:
             self._secrets.add(self._password)
         action = self._resolve_action(str(form.get("action") or ""), page_url)
-        response, callback = self._submit_form(action, str(form.get("method") or "post"), data)
+        response, callback = self._submit_form(
+            action, str(form.get("method") or "post"), data, referer=page_url
+        )
         if callback is not None:
             return self._finish_callback(callback)
         return self._handle_auto_page(
             response.url or page_url, response.text or "", stage="password"
         )
 
+    def _is_registration_page(
+        self, page_url: str, page: Mapping[str, Any], idk: Mapping[str, Any] | None
+    ) -> bool:
+        try:
+            path = urlsplit(page_url).path.lower()
+        except ValueError:
+            path = ""
+        if "/register" in path:
+            return True
+        template = ""
+        if isinstance(idk, Mapping):
+            template_raw = idk.get("templateModel")
+            if isinstance(template_raw, Mapping):
+                template = str(template_raw.get("template") or "").lower()
+        if "register" in template:
+            return True
+        title = str(page.get("title") or page.get("heading") or "").lower()
+        markers = ("cadastrar", "registrar", "criar conta", "create account", "register")
+        if any(marker in title for marker in markers):
+            for form in page.get("forms") or ():
+                if (
+                    isinstance(form, Mapping)
+                    and "/register" in str(form.get("action") or "").lower()
+                ):
+                    return True
+        return False
+
     def _handle_password_page(
         self, page_url: str, page: Mapping[str, Any], idk: Mapping[str, Any] | None
     ) -> Session | InteractiveLoginStep:
+        if self._is_registration_page(page_url, page, idk):
+            raise AuthError(
+                "VW ID offered account registration instead of a password prompt; "
+                "this e-mail does not appear to be registered. Check the address or use "
+                "Advanced: browser sign-in.",
+                status_code=self._last_http_status,
+                error_code="email_not_registered",
+                stage="identifier",
+            )
         form = _form_by_id_or_action(
             page,
             form_id="emailPasswordForm",
@@ -2231,7 +2574,7 @@ class InteractiveLogin:
             data["password"] = self._password
             self._secrets.add(self._password)
             action = self._resolve_action(post_action, page_url)
-            response, callback = self._submit_form(action, "post", data)
+            response, callback = self._submit_form(action, "post", data, referer=page_url)
             if callback is not None:
                 return self._finish_callback(callback)
             return self._handle_post_password_page(response.url or page_url, response.text or "")
@@ -2252,7 +2595,9 @@ class InteractiveLogin:
             return self._form_step(page_url, page, form)
         self._secrets.add(self._password)
         action = self._resolve_action(str(form.get("action") or ""), page_url)
-        response, callback = self._submit_form(action, str(form.get("method") or "post"), data)
+        response, callback = self._submit_form(
+            action, str(form.get("method") or "post"), data, referer=page_url
+        )
         if callback is not None:
             return self._finish_callback(callback)
         return self._handle_post_password_page(response.url or page_url, response.text or "")
@@ -2264,16 +2609,41 @@ class InteractiveLogin:
         idk = _parse_idk(html)
         error = self._page_error(html, page, idk)
         if error:
-            raise AuthError(self._scrub(f"VW login requires attention: {error}"))
+            status_note = f" (HTTP {self._last_http_status})" if self._last_http_status else ""
+            LOGGER.debug(
+                "VW login page error after password%s at %s: %s",
+                status_note,
+                self._client._loggable_url(page_url),
+                self._scrub(error),
+            )
+            raise AuthError(
+                self._scrub(f"VW login requires attention{status_note}: {error}"),
+                status_code=self._last_http_status,
+                stage="password",
+            )
         challenge = _challenge_kind(html, page)
         if challenge:
-            return self._manual_step(page_url, page, challenge)
+            return self._challenge_step(page_url, page, challenge)
         best = _best_form(page)
         if best is not None:
             return self._form_step(page_url, page, best)
+        status_note = f" (HTTP {self._last_http_status})" if self._last_http_status else ""
         raise AuthError(
             self._scrub(
-                "VW login did not redirect to myvw://callback after password submission; "
-                "credentials may be wrong or further verification is pending — " + _CHALLENGE_HINT
-            )
+                "VW login did not redirect to myvw://callback after password submission"
+                f"{status_note}; credentials may be wrong or further verification is pending — "
+                + _CHALLENGE_HINT
+            ),
+            status_code=self._last_http_status,
+            stage="password",
         )
+
+    def _challenge_step(
+        self, page_url: str, page: Mapping[str, Any], challenge: str
+    ) -> InteractiveLoginStep:
+        LOGGER.debug(
+            "VW interactive challenge detected (%s) at %s",
+            challenge,
+            self._client._loggable_url(page_url),
+        )
+        return self._manual_step(page_url, page, challenge)
