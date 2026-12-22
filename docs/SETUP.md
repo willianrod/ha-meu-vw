@@ -6,6 +6,10 @@ Supervisor add-on path, supported vehicles and frequently asked questions.
 
 > Unofficial project — not affiliated with Volkswagen. The Meu VW API is
 > private and may change; see the disclaimer in [README](../README.md).
+>
+> Live status (2026-12-22): interactive e-mail/password login, token refresh,
+> vehicle discovery and status read are verified against a real Brazilian
+> Meu VW account; the first-run flow below is the verified path.
 
 ## 1. Before you start
 

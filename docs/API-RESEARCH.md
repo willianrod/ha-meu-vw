@@ -3,8 +3,12 @@
 **Research date:** 2026-12-21 / 2026-12-22 (America/Sao_Paulo)
 **Target:** Volkswagen **Meu VW** Android app, Brazil (`br.com.vw.connected.car`)
 **Scope:** model-agnostic reverse engineering of the LATAM/Brazil connected-car API (ICE, flex,
-TSI/GTI, SUVs, pickups, BEV/PHEV where the app exposes a discriminator). No live VW account or
-vehicle was used; no call was made with real credentials.
+TSI/GTI, SUVs, pickups, BEV/PHEV where the app exposes a discriminator). The contract below came
+from static APK analysis and credential-free probes; a follow-up live verification on
+**2026-12-22** with an owner account confirmed interactive e-mail/password login, token refresh,
+garage discovery and status/telemetry read (after fixing client-relative IDKit action resolution).
+No credentials, tokens, VINs or personal data are reproduced here; MFA/terms, remote commands,
+SPIN/pairing, BEV/PHEV and other models remain live-unverified.
 
 This document combines static bytecode analysis of the Brazil APKs (52.5.0 and 60.6.4), public
 sources, and credential-free probes of the identity provider. It contains **no personal
@@ -1020,6 +1024,16 @@ unsupported Carnet payloads.
 The shared client library (`custom_components/ha_meu_vw/vwlib`, vendored into the optional add-on)
 implements what can be built from the static contract above; the repository intentionally does not
 fabricate endpoints or fake live success.
+
+**Live verification 2026-12-22 (owner account, secrets not recorded):** interactive login
+succeeded end-to-end after resolving the live password page (`loginAuthenticate` template,
+client-rendered with no HTML form, relative `postAction: "login/authenticate"` while on
+`/login/authenticate?relayState=...`; naive `urljoin` produced `/login/login/authenticate` → HTTP
+400 `generalErrorBranded`). Token exchange and refresh succeeded; `GET v2/core/vehicles/garage`
+returned one vehicle and `get_telemetry` produced status-derived odometer/fuel/range/lock/online
+fields (telemetry inactive on that account). Still unverified live: OTP/MFA/CAPTCHA pages,
+Carro Conectado terms acceptance, remote lock/honk/engine commands and SPIN/pairing acceptance,
+BEV/PHEV fields and other models, and the Supervisor add-on packaging.
 
 ### 11.1 Implemented from static evidence
 

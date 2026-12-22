@@ -444,3 +444,92 @@ def test_general_error_page_detail_and_bounded_redacted_body_log(fixed_clock, ca
     assert "Alguma coisa deu errado" in logs
     assert secret_csrf not in logs
     assert PASSWORD not in logs
+
+
+def test_live_shaped_client_rendered_password_page_relative_post_action(fixed_clock) -> None:
+    """Synthetic copy of the live 2026-12-22 password page shape.
+
+    VW ID serves a client-rendered ``loginAuthenticate`` page with no HTML
+    form and ``postAction: "login/authenticate"`` while the page URL is
+    ``/login/authenticate?relayState=...``. Naive urljoin produced
+    ``/login/login/authenticate`` (HTTP 400 generalErrorBranded); the fixed
+    resolver must POST to the clean authenticate URL.
+    """
+    password_page = (
+        "<!DOCTYPE html><html><head>"
+        '<meta name="identitykit" content="loginAuthenticate"/>'
+        "<title>Fazer login - Introduzir senha</title>"
+        "<script>window._IDK = {"
+        "templateModel: {"
+        'template: "loginAuthenticate", hmac: "live-hmac", relayState: "live-relay",'
+        'postAction: "login/authenticate", identifierUrl: "login/identifier", error: null'
+        "},"
+        'csrf_parameterName: "_csrf", csrf_token: "live-csrf"'
+        '};</script></head><body><div id="app"></div></body></html>'
+    )
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={"Location": f"{SIGNIN_PREFIX}?relayState=relay-0"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{SIGNIN_PREFIX}?relayState="),
+        body=load_fixture("auth_login_identifier.html"),
+    )
+    transport.add(
+        "POST",
+        IDENTIFIER_URL,
+        status=303,
+        headers={"Location": f"{SIGNIN_PREFIX}/login/authenticate?relayState=live-relay"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{SIGNIN_PREFIX}/login/authenticate?"),
+        body=password_page,
+    )
+    transport.add(
+        "POST",
+        f"{SIGNIN_PREFIX}/login/authenticate",
+        status=302,
+        headers={
+            "Location": f"{IDENTITY}/oidc/v1/oauth/sso?state=live",
+        },
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(f"{IDENTITY}/oidc/v1/oauth/sso?"),
+        status=302,
+        headers={"Location": "myvw://callback#code=live-code&state=synthetic-state"},
+    )
+    transport.add(
+        "POST",
+        TOKEN_URL,
+        json_data={
+            "access_token": "live-access",
+            "refresh_token": "live-refresh",
+            "id_token": "live-id",
+            "expires_in": 3600,
+        },
+    )
+    auth = make_auth(transport, fixed_clock)
+    session = InteractiveLogin(auth, username=EMAIL, password=PASSWORD).start()
+    assert isinstance(session, Session)
+    assert session.access_token == "live-access"
+    password_posts = [
+        request
+        for request in transport.requests
+        if request.method == "POST" and "/login/authenticate" in (request.url or "")
+    ]
+    assert len(password_posts) == 1
+    assert password_posts[0].url == f"{SIGNIN_PREFIX}/login/authenticate"
+    assert "login/login" not in (password_posts[0].url or "")
+    assert "relayState=" not in (password_posts[0].url or "")
+    post_body = body_form(password_posts[0])
+    assert post_body["email"] == EMAIL
+    assert post_body["password"] == PASSWORD
+    assert post_body["hmac"] == "live-hmac"
+    assert post_body["relayState"] == "live-relay"
+    assert post_body["_csrf"] == "live-csrf"

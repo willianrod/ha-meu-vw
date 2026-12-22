@@ -28,9 +28,11 @@ Supervisor add-on and FAQ.
   capability/config payload for each car; multiple vehicles per account or
   an optional single-VIN filter. Unknown/legacy models use tri-state
   capability fallback instead of crashing or hiding baseline telemetry.
-- **Config flow**: e-mail/password login through VW ID's legacy IDKit flow,
-  generic HTML form steps (e.g. OTP/e-mail verification/terms), refresh-token
-  login (`session_token`), reauthentication, and an offline **mock mode**.
+- **Config flow**: e-mail/password login through VW ID's legacy IDKit flow
+  (live-verified 2026-12-22 for sign-in, token refresh, vehicle discovery and
+  status read), generic HTML form steps (e.g. OTP/e-mail verification/terms),
+  browser sign-in/refresh-token fallbacks, reauthentication, and offline
+  **mock mode**.
 - **Entities**: odometer, 12 V battery, fuel, warnings, openings/lock/online,
   GPS tracker, plus tolerant (unverified) EV/charging entity mappings when a
   vehicle reports them.
@@ -39,8 +41,8 @@ Supervisor add-on and FAQ.
 - **Services**, **options flow**, **diagnostics** (credentials, tokens, SPIN
   and session data redacted), English and Brazilian Portuguese translations.
 - **Optional Supervisor add-on** (`addon/`, MQTT Discovery + ingress UI),
-  fixture-tested only. See [`addon/README.md`](addon/README.md). HACS is the
-  recommended install path.
+  fixture-tested only (no live Supervisor/MQTT broker validation yet). See
+  [`addon/README.md`](addon/README.md). HACS is the recommended install path.
 
 ## Supported vehicles
 
@@ -82,8 +84,10 @@ constructed test data, not API evidence. Details and fixture provenance are
 in [`docs/API-RESEARCH.md`](docs/API-RESEARCH.md).
 
 Fixtures cover ICE/flex, SUV/TSI, GTI, pickup, BEV, PHEV and a sparse legacy
-model (`tests/fixtures/vehicle_models/`). No live Meu VW account has been
-exercised by this repository.
+model (`tests/fixtures/vehicle_models/`). Live verification on 2026-12-22
+confirmed interactive e-mail/password login, token refresh, garage discovery
+and status/telemetry read against a real Brazilian Meu VW account; no
+credentials, tokens, VINs or personal data are stored in this repository.
 
 ## Installation (HACS — recommended)
 
@@ -115,8 +119,8 @@ integration as above.
 
 The add-on in [`addon/`](addon/README.md) is an alternative path for
 Supervisor users who prefer MQTT Discovery and an ingress status UI. It shares
-the same client library, is fixture-tested only, and does not replace the
-HACS integration.
+the same client library; its Supervisor/MQTT packaging is fixture-tested only
+and does not replace the HACS integration.
 
 ## Configuration
 
@@ -256,43 +260,49 @@ details and the implementation-vs-unverified table.
 
 ## Limitations
 
-- **No live verification yet:** no real Meu VW account, VIN or live Home
-  Assistant install was used. The API contract is reverse-engineered from APK
-  52.5.0/60.6.4 (with 52.6.0 BuildConfig cross-check); HTTP calls are
-  fixture-tested and the optional add-on is fixture-tested only.
+- **Live verification is partial:** interactive Meu VW e-mail/password login,
+  token refresh, vehicle discovery and status/telemetry read were verified live
+  on 2026-12-22 against a real Brazilian account/vehicle. Still not
+  live-verified: MFA/OTP/CAPTCHA pages, Carro Conectado terms acceptance,
+  remote commands/SPIN/pairing/engine-start acceptance, BEV/PHEV payloads or
+  other vehicle models, a real Home Assistant/HACS install, and the optional
+  Supervisor add-on/MQTT broker. The API contract is reverse-engineered from
+  APK 52.5.0/60.6.4 (with 52.6.0 BuildConfig cross-check).
 - **Brazil only:** the researched backend is `myvw-core-api.itd.vw.com.br` /
   Brazilian Meu VW. Other regions use different apps/APIs.
 - **BEV/PHEV fields are speculative:** the APK has `isElectric` but no
   traction SOC/charging/electric-range/climate parsing or commands. Tolerant
   EV aliases are future-facing test surface, not confirmed upstream fields.
-- **Interactive auth is best-effort:** generic HTML pages are handled, but
-  CAPTCHA/JavaScript/device-approval pages cannot be automated headlessly;
-  use `session_token` if a step cannot be completed.
+- **Interactive auth is best-effort:** generic HTML pages are handled and the
+  live IDKit login succeeded after the relative-action fix; CAPTCHA/JavaScript/
+  device-approval pages still cannot be automated headlessly — use browser
+  sign-in or `session_token` if a step cannot be completed.
 - **Engine start/pairing acceptance is unverified:** the payload is
   reconstructed from bytecode; whether VW accepts a client-generated P-256
   key and pairing is unknown. Never rely on remote engine start in enclosed
   spaces or unsafe situations.
 - **Inferred units/fields:** fuel consumption (`long_fuel_consumption`) is
   inferred as km/L; naive telemetry timestamps are interpreted as Brazil time
-  (`-03:00`); some optional endpoints (`onlinestatus`, `latestLocation`) are
-  unverified live and failures are tolerated. Timestamps in histories/outcome
-  codes may be incomplete.
+  (`-03:00`); some optional endpoints (`latestLocation`, history outcomes) are
+  still unverified live and failures are tolerated; the live account returned
+  `onlinestatus` and status fields with telemetry inactive.
 - **Rate limits unknown:** poll at 300 s or slower (default 300 s, UI minimum
   60 s). HTTP 429 is surfaced with a `Retry-After` hint and not retried
   automatically. Avoid running conflicting sessions with the official app.
-- **Add-on:** optional and fixture-tested only; no live Supervisor, MQTT
-  broker or VW account validation yet.
+- **Add-on:** optional and fixture-tested only; no live Supervisor or MQTT
+  broker validation yet (the shared interactive client login was verified via
+  the HACS integration).
 
 ## Verification status
 
 | Check | Status |
 |---|---|
-| Unit, fixture and HA runtime tests | Local `pytest` suite: **417 passed** (includes HA 2026.2.3 runtime harness, login diagnostics/action-resolution, multi-vehicle and add-on tests); `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
+| Unit, fixture and HA runtime tests | Local `pytest` suite: **418 passed** (includes HA 2026.2.3 runtime harness, login diagnostics/action-resolution, multi-vehicle and add-on tests); `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
 | Hassfest | Passed locally via `ghcr.io/home-assistant/hassfest` (all 25 plugins, `Integrations: 1`, `Invalid integrations: 0`) |
 | HACS validation action | Passed `ghcr.io/hacs/action:main` (category `integration`) against the public repository: **All (10) checks passed** (archived, brands, description, hacs.json, information, categories, manifest, issues, license, topics); workflow `.github/workflows/validate.yml` runs the same check |
-| Live Meu VW account | **Not verified** — needs real credentials/VIN |
-| Live Home Assistant install via HACS | **Not verified** — needs a real HA instance |
-| Optional Supervisor add-on | **Fixture-tested only** |
+| Live Meu VW account | **Partially verified** (2026-12-22): interactive e-mail/password login, token refresh, garage discovery and status/telemetry read succeeded on a real BR account/vehicle; MFA/terms, remote commands/SPIN/pairing, BEV/PHEV and other models still unverified live |
+| Live Home Assistant install via HACS | **Not verified** — needs real HA instance reload/upgrade test |
+| Optional Supervisor add-on | **Fixture-tested only** (shared interactive auth verified via HACS integration) |
 
 ## Development
 

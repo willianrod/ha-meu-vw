@@ -18,9 +18,12 @@ range, or climate data**, and has no charging/climate commands; see
 [`../docs/API-RESEARCH.md`](../docs/API-RESEARCH.md). The add-on publishes
 state and discovery to MQTT and serves an ingress status/login-test UI.
 
-> Verification status: the live Meu VW auth/client code is fixture-tested only.
-> No real Meu VW account, live Supervisor install or real broker has been
-> exercised yet. Mock mode is fully deterministic and needs no credentials.
+> Verification status: the shared `vwlib` interactive auth/client flow was
+> verified live on 2026-12-22 via the HACS integration (login, token refresh,
+> garage discovery, status read). This optional add-on's headless login path,
+> Supervisor packaging and MQTT broker integration remain fixture-tested only;
+> no live Supervisor install or real broker has been exercised yet. Mock mode
+> is fully deterministic and needs no credentials.
 
 ## Repository layout
 
@@ -178,7 +181,7 @@ CLI flags: `--options PATH`, `--mock`, `--once`, `--vin VIN`, `--log-level LEVEL
 
 ## Limitations
 
-- Fixture-tested only: no live Meu VW account, Supervisor install or real broker
+- Fixture-tested only for the add-on packaging/headless path: no live Supervisor install or real broker (shared interactive client flow live-verified via HACS integration)
   verification yet. The config flow/scripted login here handles legacy IDKit
   e-mail/password; interactive VW ID steps (MFA/OTP/terms/CAPTCHA) require
   `session_token` or completing them in the official app first. Carro Conectado
