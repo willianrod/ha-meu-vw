@@ -25,6 +25,14 @@ session.json
 options.json
 *.sqlite
 *.sqlite3
+*.session
+*.cookie
+cookies.txt
+*.har
+*.pcap
+*.log
+.storage/
+auth.json
 
 # Raw APK / reverse-engineering artifacts must never be committed
 *.apk

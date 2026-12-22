@@ -47,6 +47,7 @@ DEFAULT_API_BASE_URL = "https://myvw-core-api.itd.vw.com.br/api/"
 CONFIG_PATH = "v2/core/configuration/country"
 GARAGE_PATH = "v2/core/vehicles/garage"
 CARNET_GARAGE_PATH = "v2/carnet/garage"
+CARNET_VEHICLE_VIN_PATH = "v2/carnet/vehicles/vin/{vin}"
 CARNET_USER_PATH = "v2/carnet/user/{email}"
 STATUS_PATH = "v2/carnet/vehiclesStatus/vehicle/{vehicle_id}"
 ONLINE_STATUS_PATH = "v2/carnet/vehiclesStatus/onlinestatus/vehicle/{vehicle_id}"
@@ -698,6 +699,31 @@ class VwVehicleClient(VehicleClient):
         self._config_payload = _as_mapping(payload)
         return self._config_payload
 
+    @staticmethod
+    def _active_config_vin(config_payload: Mapping[str, Any]) -> str:
+        carnet_vehicle = _as_mapping(_as_mapping(config_payload.get("carnet")).get("vehicle"))
+        for candidate in (
+            _as_mapping(config_payload.get("vehicle")).get("vin"),
+            carnet_vehicle.get("vin"),
+        ):
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip().upper()
+        return ""
+
+    def _config_for_vin(self, config_payload: Mapping[str, Any], vin: str) -> Mapping[str, Any]:
+        """Return vehicle-scoped config, avoiding active-car data leaking to others.
+
+        ``configuration/country`` describes the active vehicle (privileges,
+        telemetry, isElectric, etc.). Other vehicles in a multi-car garage get
+        only account-level ``modules`` from it; their model/status/telemetry
+        are resolved independently.
+        """
+        active = self._active_config_vin(config_payload)
+        if not active or active == vin.strip().upper():
+            return config_payload
+        modules = config_payload.get("modules")
+        return {"modules": modules} if isinstance(modules, Mapping) else {}
+
     def list_vehicles(self) -> list[VehicleInfo]:
         config_payload = self._load_config(force=True)
         garage_payload = self._request("GET", GARAGE_PATH)
@@ -750,7 +776,7 @@ class VwVehicleClient(VehicleClient):
             model_text = " ".join(part for part in (model, version_name, nickname) if part)
             capabilities = derive_capabilities(
                 info_payload=item,
-                config_payload=config_payload,
+                config_payload=self._config_for_vin(config_payload, vin),
                 model_text=model_text,
             )
             vehicle_id = None
@@ -806,9 +832,12 @@ class VwVehicleClient(VehicleClient):
                 str(info_payload.get(k) or "")
                 for k in ("vehicleModel", "model", "vehicleVersionName", "nickname")
             )
+        scoped_config = (
+            self._config_for_vin(config_payload, vin) if config_payload is not None else None
+        )
         return derive_capabilities(
             info_payload=info_payload,
-            config_payload=config_payload,
+            config_payload=scoped_config,
             model_text=model_text,
         )
 
@@ -931,14 +960,33 @@ class VwVehicleClient(VehicleClient):
         if not found:
             self._fetch_carnet_discovery()
             found = self._search_carnet_payloads(vin)
+        if not found:
+            # Multi-vehicle accounts: resolve a VIN that is not the active
+            # configuration/country vehicle via the confirmed Carnet by-VIN
+            # enrollment lookup (GET v2/carnet/vehicles/vin/{VIN}).
+            vin_path = CARNET_VEHICLE_VIN_PATH.format(vin=quote(vin, safe=""))
+            try:
+                by_vin = self._request("GET", vin_path, vin=vin)
+            except ApiError as exc:
+                LOGGER.warning("Carnet VIN lookup failed for %s: %s", vin, exc)
+                by_vin = None
+            if by_vin is not None:
+                found = _search_vehicle_id(
+                    by_vin,
+                    vin,
+                    keys=("vehicleId", "vehicleID", "carnetVehicleId", "id"),
+                )
+                if not found:
+                    self._carnet_payloads.append(by_vin)
+                    found = self._search_carnet_payloads(vin)
         if found:
             self._vehicle_ids[key] = found
             return found
         raise ApiError(
             f"could not resolve Carro Conectado vehicleId for VIN {vin}: checked "
-            "configuration/country, core garage, carnet user and carnet garage "
-            "responses; ensure the vehicle is associated with Carro Conectado in "
-            "the official Meu VW app"
+            "configuration/country, core garage, carnet user, carnet garage and "
+            "v2/carnet/vehicles/vin responses; ensure the vehicle is associated "
+            "with Carro Conectado in the official Meu VW app"
         )
 
     def _search_carnet_payloads(self, vin: str) -> str | None:
@@ -1316,7 +1364,8 @@ class VwVehicleClient(VehicleClient):
             status_loc, "timestamp", "eventTimeStamp", "eventTimestamp"
         )
 
-        telemetry_fields, telemetry_data = self._map_telemetry(config_payload)
+        scoped_config = self._config_for_vin(config_payload, vin)
+        telemetry_fields, telemetry_data = self._map_telemetry(scoped_config)
         canonical.update(telemetry_fields)
 
         tele_lat, tele_lon = _extract_coordinates(telemetry_data)
@@ -1378,7 +1427,7 @@ class VwVehicleClient(VehicleClient):
             )
         self._capabilities[key] = derive_capabilities(
             info_payload=info_payload,
-            config_payload=config_payload,
+            config_payload=scoped_config,
             status_data=status_data,
             telemetry_data=telemetry_data,
             model_text=model_text,

@@ -25,6 +25,7 @@ from .const import (
     CONF_SPIN,
     CONF_USERNAME,
     CONF_VIN,
+    CONF_VINS,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_REGION,
     DOMAIN,
@@ -57,6 +58,16 @@ class VehicleSnapshot:
 class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
     """Poll all vehicles belonging to one Meu VW account."""
 
+    @staticmethod
+    def _selected_vins(entry: ConfigEntry) -> set[str]:
+        raw_vins = entry.options.get(CONF_VINS)
+        if isinstance(raw_vins, (list, tuple, set)):
+            values = {str(item).strip().upper() for item in raw_vins if str(item).strip()}
+            if values:
+                return values
+        legacy = str(entry.options.get(CONF_VIN, entry.data.get(CONF_VIN, "")) or "").strip()
+        return {legacy.upper()} if legacy else set()
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.entry = entry
         self.options_snapshot = dict(entry.options)
@@ -66,9 +77,7 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
                 entry.data.get(CONF_ENABLE_COMMANDS, True),
             )
         )
-        self.selected_vin = (
-            entry.options.get(CONF_VIN, entry.data.get(CONF_VIN, "")) or ""
-        ).strip()
+        self.selected_vins = self._selected_vins(entry)
         self._poll_interval = int(
             entry.options.get(
                 CONF_POLL_INTERVAL,
@@ -115,12 +124,12 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
         client = self.client
         client.login()
         infos = client.list_vehicles()
-        if self.selected_vin:
-            wanted = self.selected_vin.upper()
-            infos = [info for info in infos if info.vin.upper() == wanted]
+        if self.selected_vins:
+            infos = [info for info in infos if info.vin.upper() in self.selected_vins]
             if not infos:
+                configured = ", ".join(sorted(self.selected_vins))
                 raise UpdateFailed(
-                    f"Configured VIN {self.selected_vin} is not in the Meu VW garage"
+                    f"Configured vehicle(s) {configured} not found in the Meu VW garage"
                 )
         if not infos:
             raise UpdateFailed(
@@ -260,7 +269,7 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
                 }
             )
         return {
-            "selected_vin": self.selected_vin,
+            "selected_vins": sorted(self.selected_vins),
             "enable_commands": self.enable_commands,
             "update_interval_seconds": self._poll_interval,
             "vehicles": vehicles,

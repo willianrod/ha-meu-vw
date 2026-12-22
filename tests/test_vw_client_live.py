@@ -623,6 +623,11 @@ def test_get_telemetry_unresolvable_vehicle_id_raises_clear_error(
         json_data={"data": {"vehicles": []}},
     )
     transport.add("GET", API_BASE + "v2/carnet/garage", json_data={"vehicles": []})
+    transport.add(
+        "GET",
+        lambda url: "/v2/carnet/vehicles/vin/" in url,
+        json_data={"data": {"vehicles": []}},
+    )
     client = make_client(tmp_path, fixed_clock, transport)
     client.login()
     with pytest.raises(ApiError, match="could not resolve Carro Conectado vehicleId") as exc_info:

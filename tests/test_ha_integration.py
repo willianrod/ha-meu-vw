@@ -24,6 +24,7 @@ from custom_components.ha_meu_vw.const import (
     CONF_SESSION_TOKEN,
     CONF_USERNAME,
     CONF_VIN,
+    CONF_VINS,
     DOMAIN,
 )
 
@@ -104,26 +105,42 @@ async def test_mock_entry_setup_entities_and_services(hass):
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
+async def _start_credentials_flow(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "user"
+    assert set(result["menu_options"]) >= {"credentials", "token", "mock"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "credentials"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "credentials"
+    return result
+
+
+async def _submit_credentials(hass, username: str, password: str):
+    result = await _start_credentials_flow(hass)
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_USERNAME: username, CONF_PASSWORD: password},
+    )
+
+
 async def test_config_flow_mock_mode(hass):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
-    assert result["type"] is FlowResultType.FORM
+    assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "user"
-
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_MOCK: True,
-            CONF_USERNAME: "",
-            CONF_PASSWORD: "",
-            CONF_VIN: "9BWZZZ377VT004251",
-            CONF_ENABLE_COMMANDS: True,
-        },
+        {"next_step_id": "mock"},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_MOCK] is True
-    assert result["data"][CONF_VIN] == "9BWZZZ377VT004251"
+    assert result["data"][CONF_VIN] == ""
     await hass.async_block_till_done()
 
 
@@ -166,19 +183,7 @@ async def test_config_flow_live_validates_and_stores_session(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "",
-                CONF_ENABLE_COMMANDS: True,
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_USERNAME] == "driver@example.test"
     assert result["data"][CONF_SESSION]["access_token"] == "test-access"
@@ -191,39 +196,20 @@ async def test_config_flow_live_invalid_auth_shows_error(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "wrong",
-                CONF_VIN: "",
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "wrong")
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
     assert fake.closed is True
 
 
 async def test_config_flow_requires_credentials(hass):
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_MOCK: False,
-            CONF_USERNAME: "",
-            CONF_PASSWORD: "",
-            CONF_SESSION_TOKEN: "",
-            CONF_VIN: "",
-        },
-    )
+    result = await _submit_credentials(hass, "", "")
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_USERNAME: "credentials_required"}
+    assert result["step_id"] == "credentials"
+    assert result["errors"] == {
+        CONF_USERNAME: "credentials_required",
+        CONF_PASSWORD: "credentials_required",
+    }
 
 
 async def test_diagnostics_redacts_secrets(hass):
@@ -278,7 +264,7 @@ async def test_options_flow_updates_and_reloads(hass):
         result["flow_id"],
         {
             "poll_interval": 600,
-            "vin": "",
+            "vins": [],
             "spin": "9999",
             "enable_commands": False,
         },
@@ -286,6 +272,7 @@ async def test_options_flow_updates_and_reloads(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["poll_interval"] == 600
+    assert entry.options["vins"] == []
     assert entry.options["spin"] == "9999"
     assert entry.options["enable_commands"] is False
     assert entry.state is ConfigEntryState.LOADED
@@ -607,19 +594,7 @@ async def test_config_flow_interactive_step_renders_and_completes(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "",
-                CONF_ENABLE_COMMANDS: True,
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "interactive"
         assert result["description_placeholders"]["title"] == "OTP required"
@@ -685,19 +660,7 @@ async def test_config_flow_manual_auth_session_token_fallback(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         side_effect=[(fake_interactive, None), (fake_validation, None)],
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "",
-                CONF_ENABLE_COMMANDS: True,
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "manual_auth"
         assert result["description_placeholders"]["title"] == "CAPTCHA required"
@@ -809,19 +772,7 @@ async def test_config_flow_accept_terms_step_creates_entry(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "9BWZZZ377VT004251",
-                CONF_ENABLE_COMMANDS: True,
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "accept_terms"
         assert result["description_placeholders"]["title"] == "Termos Carro Conectado"
@@ -855,18 +806,7 @@ async def test_config_flow_decline_terms_aborts(hass):
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "",
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "accept_terms"
         result = await hass.config_entries.flow.async_configure(
@@ -885,18 +825,7 @@ async def test_config_flow_terms_fetch_failure_shows_error_and_allows_retry(hass
         "custom_components.ha_meu_vw.config_flow._build_client",
         return_value=(fake, None),
     ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {
-                CONF_MOCK: False,
-                CONF_USERNAME: "driver@example.test",
-                CONF_PASSWORD: "secret-password",
-                CONF_VIN: "",
-            },
-        )
+        result = await _submit_credentials(hass, "driver@example.test", "secret-password")
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "accept_terms"
         assert result["errors"] == {"base": "terms_unavailable"}
@@ -907,3 +836,111 @@ async def test_config_flow_terms_fetch_failure_shows_error_and_allows_retry(hass
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert fake.accept_terms_calls == [("9BWZZZ377VT004251", None, None)]
     assert fake.closed is True
+
+
+async def test_credentials_form_only_asks_email_and_password(hass):
+    result = await _start_credentials_flow(hass)
+    keys = {str(getattr(key, "schema", key)) for key in result["data_schema"].schema}
+    assert keys == {CONF_USERNAME, CONF_PASSWORD}
+    assert result["step_id"] == "credentials"
+
+
+async def test_credentials_password_is_preserved_and_username_trimmed(hass):
+    fake = _FakeAuthClient()
+    captured: dict[str, str] = {}
+
+    def _fake_build(**kwargs):
+        captured.update(kwargs)
+        return fake, None
+
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        side_effect=_fake_build,
+    ):
+        result = await _submit_credentials(hass, "  driver@example.test  ", "  pass with spaces  ")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert captured["username"] == "driver@example.test"
+    assert captured["password"] == "  pass with spaces  "
+    assert captured["region"] == "BR"
+    assert captured["session_token"] == ""
+
+
+async def test_advanced_token_flow_hashes_unique_id_and_creates_entry(hass):
+    fake = _FakeAuthClient()
+    token = "synthetic-refresh-token-for-flow-test"
+    with patch(
+        "custom_components.ha_meu_vw.config_flow._build_client",
+        return_value=(fake, None),
+    ) as build:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "token"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["step_id"] == "token"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_SESSION_TOKEN: token}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    assert entry.data[CONF_SESSION_TOKEN] == token
+    assert entry.data[CONF_USERNAME] == ""
+    assert entry.data[CONF_PASSWORD] == ""
+    assert entry.data[CONF_SESSION]["access_token"] == "test-access"
+    assert entry.unique_id.startswith("token-")
+    assert token not in entry.unique_id
+    assert build.call_args.kwargs["session_token"] == token
+
+
+async def test_multi_vehicle_options_select_subset_and_reload(hass):
+    with patch(
+        "custom_components.ha_meu_vw.coordinator.create_client",
+        side_effect=lambda *a, **k: _FakeFleetClient(),
+    ):
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="fleet-options-test",
+            data={
+                CONF_MOCK: False,
+                CONF_USERNAME: "driver@example.test",
+                CONF_PASSWORD: "pw",
+                CONF_ENABLE_COMMANDS: True,
+            },
+            options={},
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        assert set(coordinator.data) == {
+            "9BWEV00000000001",
+            "9BWICE0000000002",
+            "9BWUNK0000000003",
+        }
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["type"] is FlowResultType.FORM
+        schema = {
+            str(getattr(key, "schema", key)): value
+            for key, value in result["data_schema"].schema.items()
+        }
+        assert CONF_VINS in schema
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                "poll_interval": 300,
+                "vins": ["9BWEV00000000001", "9BWICE0000000002"],
+                "spin": "",
+                "enable_commands": True,
+            },
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_VINS] == ["9BWEV00000000001", "9BWICE0000000002"]
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    assert set(coordinator.data) == {
+        "9BWEV00000000001",
+        "9BWICE0000000002",
+    }

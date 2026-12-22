@@ -10,6 +10,10 @@ cloud API, exposes sensors, binary sensors, a central lock, a GPS device
 tracker and remote-command buttons/services, and works with the models and
 powertrains present in the app rather than being hardcoded to one car.
 
+**New here?** See the step-by-step [Setup guide](docs/SETUP.md) for HACS
+installation, first-run onboarding, MFA troubleshooting, the optional
+Supervisor add-on and FAQ.
+
 > **Unofficial project.** Not affiliated with, endorsed by or supported by
 > Volkswagen. It talks to the same private cloud API as the official Meu VW
 > Android app; that API can change or break without notice. Use at your own
@@ -89,14 +93,16 @@ exercised by this repository.
    `https://github.com/willianrod/ha-meu-vw` with category **Integration**.
 3. Install **Meu VW** and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → Meu VW**.
-5. Choose **Mock mode** to try the entities offline, or sign in with your
-   Meu VW e-mail/password (the config flow follows the VW ID HTML steps), or
-   paste a refresh token in `session_token` when interactive pages cannot be
-   automated.
-6. If the account/vehicle has not accepted **Carro Conectado** terms, follow
-   the terms acceptance step shown by the config flow.
-7. Optionally open the integration's **Configure** to set the poll interval,
-   filter to one VIN, enable/disable remote commands, or store a SPIN.
+5. Choose **Meu VW account (e-mail and password)** and enter only the e-mail
+   and password you use in the official Meu VW app. The flow handles VW ID
+   login, token renewal, vehicle discovery, interactive HTML verification/OTP
+   or terms pages, and Carro Conectado terms acceptance. The menu also offers
+   **Advanced: paste a refresh token** and an offline **Mock demo vehicle**.
+6. Optionally open the integration's **Configure** to set the poll interval,
+   choose which discovered vehicles to import, enable/disable remote commands,
+   or store a SPIN.
+
+See [docs/SETUP.md](docs/SETUP.md) for the full user guide and FAQ.
 
 ### Manual installation
 
@@ -113,24 +119,25 @@ HACS integration.
 
 ## Configuration
 
-Set in the config flow when adding the integration:
+The primary onboarding asks only for your Meu VW **e-mail** and **password**;
+region is fixed to Brazil (`BR`), all vehicles in the account are discovered,
+and token renewal/vehicle discovery/MFA form steps/Carro Conectado terms are
+handled automatically. Advanced fallbacks are separate menu entries:
 
-| Option | Default | Description |
+| Entry option / field | Default | Description |
 |---|---|---|
-| `mock` | `false` | Offline deterministic demo vehicle; no credentials or network calls. |
-| `username` | `""` | Meu VW account e-mail (required for password login). |
-| `password` | `""` | Meu VW account password. Stored in the config entry; redacted in diagnostics. |
-| `session_token` | `""` | Optional refresh token; seeds/refreshes the session and bypasses password login. Use when the IdP shows CAPTCHA/JavaScript/interactive pages. |
-| `region` | `BR` | Only Brazil (`BR`) is supported by the researched API. |
-| `vin` | `""` | Optional VIN filter; blank imports every vehicle in the account. |
-| `enable_commands` | `true` | Expose/allow remote lock, honk/flash and engine actions. |
+| Menu: **Meu VW account (e-mail and password)** | — | Recommended: enters only `username` and `password`; stored in the config entry and redacted in diagnostics. |
+| Menu: **Advanced: paste a refresh token** | — | `session_token` fallback when VW ID shows CAPTCHA/JavaScript/device-approval pages; stored in the config entry and redacted. |
+| Menu: **Mock demo vehicle** | — | Offline deterministic demo vehicle; no credentials or network calls. |
+| `region` (stored in entry) | `BR` | Only Brazil (`BR`) is supported by the researched API. |
+| `enable_commands` (stored in entry) | `true` | Ensure remote command entities/services are available; can be toggled in Configure. |
 
 Options flow (**Configure**):
 
 | Option | Default | Description |
 |---|---|---|
 | `poll_interval` | `300` | Seconds between polls (allowed range 60–3600; keep ≥ 300 to avoid rate limits). |
-| `vin` | `""` | Restrict loaded vehicles to one VIN (blank = all). |
+| `vins` | `[]` (all) | Multi-select list of discovered vehicles to import; leave empty to import every vehicle in the account. Legacy single-`vin` filters remain supported. |
 | `enable_commands` | `true` | Enable/disable command entities and service calls. |
 | `spin` | `""` | Optional SPIN/security PIN used for validation/SPIN header and remote engine start/stop. Stored in the config entry; redacted in diagnostics. |
 
@@ -176,7 +183,7 @@ one. `refresh` with no target refreshes all loaded vehicles.
 ```yaml
 service: ha_meu_vw.unlock
 data:
-  vin: 9BWZZZ377VT004251
+  vin: YOUR_VEHICLE_VIN
 ```
 
 Command services raise an error when commands are disabled in options or when
@@ -188,6 +195,9 @@ The integration uses the same public OAuth client embedded in the Meu VW APK
 against `identity.na.vwgroup.io`, then renews access tokens with the refresh
 token and persists rotated tokens in the config entry.
 
+- **Simple onboarding:** choose **Meu VW account**, enter e-mail + password
+  only; discovery, token persistence/rotation and vehicle setup run
+  automatically (see [docs/SETUP.md](docs/SETUP.md)).
 - **Password login** follows the legacy VW ID IDKit flow: it GETs the authorize
   URL, submits the e-mail identifier form, parses the password page's
   `window._IDK` CSRF/HMAC/relay-state data, submits the password, follows

@@ -2,25 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect Meu VW",
-        "description": "Use a Meu VW (Brazil) account, a refresh token, or mock mode for offline testing.",
-        "data": {
-          "mock": "Mock mode (no Meu VW account, offline demo vehicle)",
-          "username": "Meu VW e-mail",
-          "password": "Meu VW password",
-          "session_token": "Refresh token (optional, bypasses password login)",
-          "region": "Region",
-          "vin": "VIN filter (optional)",
-          "enable_commands": "Enable remote commands (lock/unlock, honk/flash, engine)"
-        },
-        "data_description": {
-          "mock": "Creates a deterministic demo vehicle. No credentials or network calls are used.",
-          "username": "E-mail used in the official Meu VW app.",
-          "password": "Leave blank if you provide a refresh token above.",
-          "session_token": "Optional refresh token from the official app; use this if interactive VW ID/MFA pages block password login.",
-          "region": "Only Brazil (BR) is supported by the researched Meu VW API.",
-          "vin": "Leave blank to import every vehicle in the account.",
-          "enable_commands": "Controls whether lock, honk/flash and engine actions are exposed."
+        "title": "Add Meu VW",
+        "description": "Connect your Meu VW account. Most users only need their Meu VW e-mail and password.",
+        "menu_options": {
+          "credentials": "Meu VW account (e-mail and password)",
+          "token": "Advanced: paste a refresh token",
+          "mock": "Mock demo vehicle (offline, no account)"
         }
       },
       "interactive": {
@@ -43,7 +30,7 @@
           "session_token": "Refresh token from the official app"
         },
         "data_description": {
-          "session_token": "Paste a refresh token copied from the official Meu VW app after completing verification there."
+          "session_token": "Paste a refresh token from the official app or browser session after completing verification there; it is stored only in Home Assistant."
         }
       },
       "accept_terms": {
@@ -62,19 +49,41 @@
       },
       "reauth_confirm": {
         "title": "Re-authenticate Meu VW",
-        "description": "Enter a new password or refresh token for {name}.",
+        "description": "Enter your current Meu VW password for {name} (or a refresh token if you prefer).",
         "data": {
           "username": "Meu VW e-mail",
           "password": "Meu VW password",
           "session_token": "Refresh token (optional)"
         }
+      },
+      "credentials": {
+        "title": "Sign in to Meu VW",
+        "description": "Enter the e-mail and password you use in the official Meu VW app. Vehicle discovery, token renewal and any VW ID verification or terms pages are handled automatically.",
+        "data": {
+          "username": "Meu VW e-mail",
+          "password": "Meu VW password"
+        },
+        "data_description": {
+          "username": "E-mail used in the official Meu VW app.",
+          "password": "Password used in the official Meu VW app."
+        }
+      },
+      "token": {
+        "title": "Refresh token (advanced)",
+        "description": "Paste a refresh token from the official Meu VW app or a browser login. Use this if VW ID shows a CAPTCHA, JavaScript-only widget or device-approval page that cannot be completed here.",
+        "data": {
+          "session_token": "Refresh token"
+        },
+        "data_description": {
+          "session_token": "Refresh token copied from the official app or browser session; stored only in Home Assistant."
+        }
       }
     },
     "error": {
-      "credentials_required": "Provide an e-mail and password, or a refresh token.",
-      "invalid_auth": "VW rejected the credentials or requires an interactive verification step (check the logs).",
-      "cannot_connect": "Could not reach the Meu VW API.",
-      "no_vehicles": "Login succeeded but no vehicles were returned for this account.",
+      "credentials_required": "Enter the required value.",
+      "invalid_auth": "VW rejected the e-mail/password or requires verification. Check your credentials in the official app, wait a few minutes if rate-limited, or use Advanced to paste a refresh token.",
+      "cannot_connect": "Could not reach the Meu VW API. Check Home Assistant internet access and try again.",
+      "no_vehicles": "Login succeeded, but no vehicles were returned. Add your car in the official Meu VW app and make sure Carro Conectado is active.",
       "terms_unavailable": "Could not load the Carro Conectado terms. Retry, or use the refresh token fallback if the problem persists.",
       "terms_accept_failed": "Could not accept the Carro Conectado terms; please try again.",
       "unknown": "Unexpected error; check the Home Assistant logs."
@@ -94,14 +103,15 @@
         "description": "Polling, vehicle selection and remote command settings.",
         "data": {
           "poll_interval": "Poll interval (seconds)",
-          "vin": "Only import this VIN (blank = all vehicles)",
           "spin": "SPIN (remote engine start/stop)",
-          "enable_commands": "Enable remote commands"
+          "enable_commands": "Enable remote commands",
+          "vins": "Vehicles to import (leave empty for all vehicles in the account)"
         },
         "data_description": {
           "poll_interval": "Seconds between API polls (60-3600). Polling faster than 5 minutes may hit VW rate limits.",
           "spin": "Optional security PIN used by engine start/stop. Stored in the config entry; redacted in diagnostics.",
-          "enable_commands": "Controls whether lock, honk/flash and engine actions are exposed."
+          "enable_commands": "Controls whether lock, honk/flash and engine actions are exposed.",
+          "vins": "Select one or more vehicles after discovery; leave empty to import every vehicle in the account."
         }
       }
     }

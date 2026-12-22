@@ -44,6 +44,12 @@ def build_transport(fixture: dict[str, Any]) -> FakeHttpTransport:
             status=404,
             json_data={"message": "not found"},
         )
+        transport.add(
+            "GET",
+            lambda url: "/v2/carnet/vehicles/vin/" in url,
+            status=404,
+            json_data={"message": "not found"},
+        )
     if vehicle_id:
         transport.add(
             "GET",

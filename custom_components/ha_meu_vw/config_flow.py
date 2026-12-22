@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Mapping
@@ -26,6 +27,7 @@ from .const import (
     CONF_SPIN,
     CONF_USERNAME,
     CONF_VIN,
+    CONF_VINS,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_REGION,
     DOMAIN,
@@ -51,17 +53,18 @@ _PASSWORD_SELECTOR = selector.TextSelector(
 )
 _TEXT_SELECTOR = selector.TextSelector()
 
-_USER_SCHEMA = vol.Schema(
+_CREDENTIALS_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_MOCK, default=False): selector.BooleanSelector(),
-        vol.Optional(CONF_USERNAME, default=""): _TEXT_SELECTOR,
-        vol.Optional(CONF_PASSWORD, default=""): _PASSWORD_SELECTOR,
-        vol.Optional(CONF_SESSION_TOKEN, default=""): _PASSWORD_SELECTOR,
-        vol.Required(CONF_REGION, default=DEFAULT_REGION): selector.SelectSelector(
-            selector.SelectSelectorConfig(options=["BR"], mode=selector.SelectSelectorMode.DROPDOWN)
+        vol.Required(CONF_USERNAME): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL)
         ),
-        vol.Optional(CONF_VIN, default=""): _TEXT_SELECTOR,
-        vol.Optional(CONF_ENABLE_COMMANDS, default=True): selector.BooleanSelector(),
+        vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
+    }
+)
+
+_TOKEN_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_SESSION_TOKEN): _PASSWORD_SELECTOR,
     }
 )
 
@@ -253,10 +256,23 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     # -- small helpers --------------------------------------------------------
-    def _show_user_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
-        return self.async_show_form(
+    def _show_menu(self) -> ConfigFlowResult:
+        return self.async_show_menu(
             step_id="user",
-            data_schema=_USER_SCHEMA,
+            menu_options=["credentials", "token", "mock"],
+        )
+
+    def _show_credentials_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id="credentials",
+            data_schema=_CREDENTIALS_SCHEMA,
+            errors=errors or {},
+        )
+
+    def _show_token_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id="token",
+            data_schema=_TOKEN_SCHEMA,
             errors=errors or {},
         )
 
@@ -417,7 +433,9 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if entry is not None:
                 return self._show_reauth_form(entry, {"base": error})
             return self.async_abort(reason="reauth_failed")
-        return self._show_user_form({"base": error})
+        if pending.get("source") == "token":
+            return self._show_token_form({"base": error})
+        return self._show_credentials_form({"base": error})
 
     async def _async_validate_and_finish(
         self,
@@ -445,7 +463,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return await self._async_update_reauth(client, session, pending)
         if not vehicles:
             await self._async_close_client(client)
-            return self._show_user_form({"base": "no_vehicles"})
+            return await self._async_show_login_error(pending, "no_vehicles")
 
         vin = str(pending.get(CONF_VIN) or "")
         target_vin = vin or (vehicles[0].vin if vehicles else "")
@@ -481,8 +499,9 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, pending: Mapping[str, Any], session: Session | None
     ) -> ConfigFlowResult:
         username = str(pending.get(CONF_USERNAME) or "")
+        title = f"{NAME} ({username})" if username else f"{NAME} (refresh token)"
         return self.async_create_entry(
-            title=f"{NAME} ({username or 'account'})",
+            title=title,
             data={
                 CONF_MOCK: False,
                 CONF_USERNAME: username,
@@ -517,58 +536,109 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self._async_close_client(client)
         return self.async_abort(reason="reauth_successful")
 
-    # -- user step ------------------------------------------------------------
+    # -- onboarding: menu -> credentials / token / mock -----------------------
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Entry point: pick the simple e-mail/password path or an alternative."""
+        del user_input
+        return self._show_menu()
+
+    async def async_step_mock(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Create the offline demo vehicle without asking for anything."""
+        del user_input
+        await self.async_set_unique_id("mock-default")
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=f"{NAME} (mock demo)",
+            data={
+                CONF_MOCK: True,
+                CONF_REGION: DEFAULT_REGION,
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+            },
+        )
+
+    async def async_step_token(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Advanced fallback: paste a refresh token from the official app."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            mock = bool(user_input.get(CONF_MOCK, False))
-            username = _clean(user_input.get(CONF_USERNAME))
-            password = _clean(user_input.get(CONF_PASSWORD))
-            session_token = _clean(user_input.get(CONF_SESSION_TOKEN))
-            region = _clean(user_input.get(CONF_REGION)) or DEFAULT_REGION
-            vin = _clean(user_input.get(CONF_VIN)).upper()
-            enable_commands = bool(user_input.get(CONF_ENABLE_COMMANDS, True))
-
-            if mock:
-                unique_id = f"mock-{vin or 'default'}"
-                await self.async_set_unique_id(unique_id)
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(
-                    title=f"{NAME} (mock)",
-                    data={
-                        CONF_MOCK: True,
-                        CONF_REGION: region,
-                        CONF_VIN: vin,
-                        CONF_ENABLE_COMMANDS: enable_commands,
-                    },
-                )
-
-            if not session_token and not (username and password):
-                errors[CONF_USERNAME] = "credentials_required"
-                return self._show_user_form(errors)
-
-            unique_id = (vin or username or f"token-{session_token[-12:]}").lower()
-            await self.async_set_unique_id(unique_id)
+            token = _clean(user_input.get(CONF_SESSION_TOKEN))
+            if not token:
+                errors[CONF_SESSION_TOKEN] = "credentials_required"
+                return self._show_token_form(errors)
+            token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+            await self.async_set_unique_id(f"token-{token_hash}")
             self._abort_if_unique_id_configured()
+            pending = {
+                CONF_USERNAME: "",
+                CONF_PASSWORD: "",
+                CONF_SESSION_TOKEN: token,
+                CONF_REGION: DEFAULT_REGION,
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+                "source": "token",
+                "reauth": False,
+            }
+            client, store = _build_client(
+                username="",
+                password="",
+                session_token=token,
+                region=DEFAULT_REGION,
+                mock=False,
+            )
+            try:
+                await self.hass.async_add_executor_job(client.login)
+                session = getattr(client, "session", None)
+                return await self._async_validate_and_finish(client, store, session, pending)
+            except AuthError as exc:
+                LOGGER.warning("Meu VW token login failed: %s", exc)
+                await self._async_close_client(client)
+                errors["base"] = "invalid_auth"
+            except ApiError as exc:
+                LOGGER.warning("Meu VW API error: %s", exc)
+                await self._async_close_client(client)
+                errors["base"] = "cannot_connect"
+            except Exception:
+                LOGGER.exception("Unexpected error validating Meu VW token")
+                await self._async_close_client(client)
+                errors["base"] = "unknown"
+        return self._show_token_form(errors)
 
+    async def async_step_credentials(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The primary onboarding: Meu VW e-mail and password only."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            username = _clean(user_input.get(CONF_USERNAME))
+            # Passwords are kept verbatim (do not strip whitespace).
+            password = str(user_input.get(CONF_PASSWORD) or "")
+            if not username:
+                errors[CONF_USERNAME] = "credentials_required"
+            if not password:
+                errors[CONF_PASSWORD] = "credentials_required"
+            if errors:
+                return self._show_credentials_form(errors)
+
+            await self.async_set_unique_id(username.lower())
+            self._abort_if_unique_id_configured()
             pending = {
                 CONF_USERNAME: username,
                 CONF_PASSWORD: password,
-                CONF_SESSION_TOKEN: session_token,
-                CONF_REGION: region,
-                CONF_VIN: vin,
-                CONF_ENABLE_COMMANDS: enable_commands,
+                CONF_SESSION_TOKEN: "",
+                CONF_REGION: DEFAULT_REGION,
+                CONF_VIN: "",
+                CONF_ENABLE_COMMANDS: True,
+                "source": "credentials",
                 "reauth": False,
             }
             client, store = _build_client(
                 username=username,
                 password=password,
-                session_token=session_token,
-                region=region,
+                session_token="",
+                region=DEFAULT_REGION,
                 mock=False,
-                vin=vin,
             )
-            if not session_token and username and password and self._interactive_supported(client):
+            if self._interactive_supported(client):
                 self._interactive_client = client
                 self._interactive_store = store
                 self._interactive_pending = pending
@@ -582,15 +652,15 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 except AuthError as exc:
                     LOGGER.warning("Meu VW interactive login failed: %s", exc)
                     await self._async_close_client(client)
-                    return self._show_user_form({"base": "invalid_auth"})
+                    return self._show_credentials_form({"base": "invalid_auth"})
                 except ApiError as exc:
                     LOGGER.warning("Meu VW API error: %s", exc)
                     await self._async_close_client(client)
-                    return self._show_user_form({"base": "cannot_connect"})
+                    return self._show_credentials_form({"base": "cannot_connect"})
                 except Exception:
                     LOGGER.exception("Unexpected error starting Meu VW interactive login")
                     await self._async_close_client(client)
-                    return self._show_user_form({"base": "unknown"})
+                    return self._show_credentials_form({"base": "unknown"})
 
             try:
                 await self.hass.async_add_executor_job(client.login)
@@ -609,7 +679,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self._async_close_client(client)
                 errors["base"] = "unknown"
 
-        return self._show_user_form(errors)
+        return self._show_credentials_form(errors)
 
     async def async_step_interactive(
         self, user_input: dict[str, Any] | None = None
@@ -819,7 +889,7 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="reauth_failed")
         if user_input is not None:
             username = _clean(user_input.get(CONF_USERNAME)) or entry.data.get(CONF_USERNAME, "")
-            password = _clean(user_input.get(CONF_PASSWORD))
+            password = str(user_input.get(CONF_PASSWORD) or "")
             session_token = _clean(user_input.get(CONF_SESSION_TOKEN))
             if not session_token and not (username and password):
                 errors["base"] = "credentials_required"
@@ -898,46 +968,84 @@ class MeuVwConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class MeuVwOptionsFlow(OptionsFlow):
-    """Options: poll interval, VIN filter, commands and SPIN."""
+    """Options: poll interval, vehicle selection, commands and SPIN."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.config_entry
+        coordinator = (self.hass.data.get(DOMAIN) or {}).get(entry.entry_id)
+        available_vins: list[str] = []
+        if coordinator is not None and getattr(coordinator, "data", None):
+            available_vins = sorted(coordinator.data.keys())
+
+        legacy_vin = _clean(entry.options.get(CONF_VIN, entry.data.get(CONF_VIN, ""))).upper()
+        raw_vins = entry.options.get(CONF_VINS)
+        if isinstance(raw_vins, list):
+            selected_vins = sorted(
+                {str(item).strip().upper() for item in raw_vins if str(item).strip()}
+            )
+        else:
+            selected_vins = [legacy_vin] if legacy_vin else []
+        if available_vins:
+            selected_vins = [vin for vin in selected_vins if vin in available_vins]
+
         if user_input is not None:
+            if available_vins and CONF_VINS in user_input:
+                vins = sorted(
+                    {
+                        str(item).strip().upper()
+                        for item in (user_input.get(CONF_VINS) or [])
+                        if str(item).strip()
+                    }
+                )
+                vin_value = ""
+            else:
+                vins = []
+                vin_value = _clean(user_input.get(CONF_VIN)).upper()
             options = {
                 CONF_POLL_INTERVAL: int(user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)),
-                CONF_VIN: _clean(user_input.get(CONF_VIN)).upper(),
-                CONF_SPIN: _clean(user_input.get(CONF_SPIN)),
+                CONF_VIN: vin_value,
+                CONF_VINS: vins,
+                CONF_SPIN: str(user_input.get(CONF_SPIN) or "").strip(),
                 CONF_ENABLE_COMMANDS: bool(user_input.get(CONF_ENABLE_COMMANDS, True)),
             }
             return self.async_create_entry(title="", data=options)
 
-        schema = vol.Schema(
-            {
-                vol.Required(
+        schema_fields: dict[Any, Any] = {
+            vol.Required(
+                CONF_POLL_INTERVAL,
+                default=entry.options.get(
                     CONF_POLL_INTERVAL,
-                    default=entry.options.get(
-                        CONF_POLL_INTERVAL,
-                        entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
-                    ),
-                ): vol.All(
-                    vol.Coerce(int),
-                    vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL),
+                    entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
                 ),
-                vol.Optional(
-                    CONF_VIN,
-                    default=entry.options.get(CONF_VIN, entry.data.get(CONF_VIN, "")),
-                ): _TEXT_SELECTOR,
-                vol.Optional(
-                    CONF_SPIN,
-                    default=entry.options.get(CONF_SPIN, entry.data.get(CONF_SPIN, "")),
-                ): _PASSWORD_SELECTOR,
-                vol.Required(
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL),
+            ),
+        }
+        options_union = sorted(set(available_vins) | set(selected_vins))
+        if options_union:
+            schema_fields[vol.Optional(CONF_VINS, default=selected_vins)] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=options_union,
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            )
+        else:
+            schema_fields[vol.Optional(CONF_VIN, default=legacy_vin)] = _TEXT_SELECTOR
+        schema_fields[
+            vol.Optional(
+                CONF_SPIN,
+                default=entry.options.get(CONF_SPIN, entry.data.get(CONF_SPIN, "")),
+            )
+        ] = _PASSWORD_SELECTOR
+        schema_fields[
+            vol.Required(
+                CONF_ENABLE_COMMANDS,
+                default=entry.options.get(
                     CONF_ENABLE_COMMANDS,
-                    default=entry.options.get(
-                        CONF_ENABLE_COMMANDS,
-                        entry.data.get(CONF_ENABLE_COMMANDS, True),
-                    ),
-                ): selector.BooleanSelector(),
-            }
-        )
-        return self.async_show_form(step_id="init", data_schema=schema)
+                    entry.data.get(CONF_ENABLE_COMMANDS, True),
+                ),
+            )
+        ] = selector.BooleanSelector()
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema_fields))

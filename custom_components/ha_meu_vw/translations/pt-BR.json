@@ -2,25 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Conectar Meu VW",
-        "description": "Use uma conta Meu VW (Brasil), um refresh token ou o modo de demonstração offline.",
-        "data": {
-          "mock": "Modo demonstração (sem conta Meu VW, veículo offline)",
-          "username": "E-mail Meu VW",
-          "password": "Senha Meu VW",
-          "session_token": "Refresh token (opcional, dispensa login por senha)",
-          "region": "Região",
-          "vin": "Filtrar por VIN (opcional)",
-          "enable_commands": "Habilitar comandos remotos (trava/destrava, buzina/luzes, motor)"
-        },
-        "data_description": {
-          "mock": "Cria um veículo de demonstração determinístico, sem credenciais nem chamadas de rede.",
-          "username": "E-mail usado no aplicativo oficial Meu VW.",
-          "password": "Deixe em branco se informar um refresh token acima.",
-          "session_token": "Refresh token opcional do aplicativo oficial; use se páginas interativas do VW ID/MFA bloquearem o login por senha.",
-          "region": "Apenas Brasil (BR) é suportado pela API Meu VW pesquisada.",
-          "vin": "Deixe em branco para importar todos os veículos da conta.",
-          "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis."
+        "title": "Adicionar Meu VW",
+        "description": "Conecte sua conta Meu VW. A maioria dos usuários só precisa do e-mail e da senha do Meu VW.",
+        "menu_options": {
+          "credentials": "Conta Meu VW (e-mail e senha)",
+          "token": "Avançado: colar um refresh token",
+          "mock": "Veículo de demonstração (offline, sem conta)"
         }
       },
       "interactive": {
@@ -43,7 +30,7 @@
           "session_token": "Refresh token do aplicativo oficial"
         },
         "data_description": {
-          "session_token": "Cole um refresh token copiado do aplicativo oficial Meu VW após concluir a verificação por lá."
+          "session_token": "Cole um refresh token do aplicativo oficial ou de uma sessão do navegador após concluir a verificação; ele fica salvo apenas no Home Assistant."
         }
       },
       "accept_terms": {
@@ -62,19 +49,41 @@
       },
       "reauth_confirm": {
         "title": "Reautenticar Meu VW",
-        "description": "Informe uma nova senha ou refresh token para {name}.",
+        "description": "Informe a senha atual do Meu VW para {name} (ou um refresh token, se preferir).",
         "data": {
           "username": "E-mail Meu VW",
           "password": "Senha Meu VW",
           "session_token": "Refresh token (opcional)"
         }
+      },
+      "credentials": {
+        "title": "Entrar no Meu VW",
+        "description": "Informe o e-mail e a senha que você usa no aplicativo oficial Meu VW. A descoberta de veículos, a renovação do token e eventuais páginas de verificação do VW ID ou termos são tratadas automaticamente.",
+        "data": {
+          "username": "E-mail Meu VW",
+          "password": "Senha Meu VW"
+        },
+        "data_description": {
+          "username": "E-mail usado no aplicativo oficial Meu VW.",
+          "password": "Senha usada no aplicativo oficial Meu VW."
+        }
+      },
+      "token": {
+        "title": "Refresh token (avançado)",
+        "description": "Cole um refresh token do aplicativo oficial Meu VW ou de um login no navegador. Use se o VW ID exibir CAPTCHA, widget só com JavaScript ou aprovação de dispositivo que não possa ser concluída aqui.",
+        "data": {
+          "session_token": "Refresh token"
+        },
+        "data_description": {
+          "session_token": "Refresh token copiado do aplicativo oficial ou sessão do navegador; fica salvo apenas no Home Assistant."
+        }
       }
     },
     "error": {
-      "credentials_required": "Informe e-mail e senha, ou um refresh token.",
-      "invalid_auth": "O VW rejeitou as credenciais ou exige uma etapa interativa (veja os logs).",
-      "cannot_connect": "Não foi possível acessar a API Meu VW.",
-      "no_vehicles": "O login funcionou, mas nenhum veículo foi retornado para a conta.",
+      "credentials_required": "Informe o valor obrigatório.",
+      "invalid_auth": "O VW rejeitou o e-mail/senha ou exige verificação. Confira as credenciais no aplicativo oficial, aguarde alguns minutos se houver limite de tentativas ou use Avançado para colar um refresh token.",
+      "cannot_connect": "Não foi possível acessar a API Meu VW. Verifique a internet do Home Assistant e tente novamente.",
+      "no_vehicles": "O login funcionou, mas nenhum veículo foi retornado. Adicione o carro no aplicativo oficial Meu VW e confirme que o Carro Conectado está ativo.",
       "terms_unavailable": "Não foi possível carregar os termos do Carro Conectado. Tente novamente ou use o refresh token como alternativa.",
       "terms_accept_failed": "Não foi possível aceitar os termos do Carro Conectado; tente novamente.",
       "unknown": "Erro inesperado; verifique os logs do Home Assistant."
@@ -94,14 +103,15 @@
         "description": "Intervalo de atualização, seleção de veículo e comandos remotos.",
         "data": {
           "poll_interval": "Intervalo de atualização (segundos)",
-          "vin": "Importar somente este VIN (em branco = todos)",
           "spin": "SPIN (partida/parada remota do motor)",
-          "enable_commands": "Habilitar comandos remotos"
+          "enable_commands": "Habilitar comandos remotos",
+          "vins": "Veículos a importar (deixe vazio para todos os veículos da conta)"
         },
         "data_description": {
           "poll_interval": "Segundos entre consultas à API (60-3600). Consultas mais frequentes que 5 minutos podem atingir limites do VW.",
           "spin": "PIN de segurança opcional usado pelo motor. Fica salvo na entrada e é omitido nos diagnósticos.",
-          "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis."
+          "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis.",
+          "vins": "Selecione um ou mais veículos após a descoberta; deixe vazio para importar todos os veículos da conta."
         }
       }
     }

@@ -1,10 +1,13 @@
 # Meu VW — optional Home Assistant Supervisor add-on (MQTT bridge)
 
 > **Primary install path:** use the **Meu VW HACS integration** in
-> `custom_components/ha_meu_vw/`. This add-on is an **optional alternative** for
-> setups that prefer polling in a Supervisor add-on and consuming the vehicle via
-> MQTT Discovery. It shares the same `vwlib` client/auth library (vendored into
-> `addon/app/vwlib/` by `scripts/sync_vwlib.sh`).
+> `custom_components/ha_meu_vw/` (user guide: [`docs/SETUP.md`](../docs/SETUP.md)).
+> This add-on is an **optional alternative** for setups that prefer polling in
+> a Supervisor add-on and consuming the vehicle via MQTT Discovery. It shares
+> the same `vwlib` client/auth library (vendored into `addon/app/vwlib/` by
+> `scripts/sync_vwlib.sh`). Note: the optional add-on currently polls one
+> selected vehicle per add-on instance (use one instance per VIN, or use the
+> HACS integration for all vehicles in one account).
 
 The add-on polls normalized telemetry for a Volkswagen using the Brazil **Meu VW**
 app (Carro Conectado / Meu VW Connect — model-agnostic across the cars in the
@@ -161,13 +164,13 @@ Mount a Supervisor-style options file with
 
 ```bash
 cd addon
-python3 -m venv /tmp/opencode/vw-apk/venv-addon
-/tmp/opencode/vw-apk/venv-addon/bin/pip install -r requirements-dev.txt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
 
 # From the repository root:
-PYTHONPATH=addon/app /tmp/opencode/vw-apk/venv-addon/bin/python -m pytest tests/addon
+PYTHONPATH=addon/app addon/.venv/bin/python -m pytest tests/addon
 # One-shot mock output:
-PYTHONPATH=addon/app /tmp/opencode/vw-apk/venv-addon/bin/python -m ha_meu_vw_addon --mock --once
+PYTHONPATH=addon/app addon/.venv/bin/python -m ha_meu_vw_addon --mock --once
 ```
 
 CLI flags: `--options PATH`, `--mock`, `--once`, `--vin VIN`, `--log-level LEVEL`,
