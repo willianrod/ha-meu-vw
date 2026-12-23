@@ -202,7 +202,7 @@ async def test_mock_entry_setup_entities_and_services(hass):
     assert details_state.attributes["telemetry_status_code"] == -1
     assert details_state.attributes["telemetry_fresh"] is False
     zapay_state = hass.states.get(next(e for e in sensor_ids if e.endswith("_zapay")))
-    assert zapay_state.state == "available"
+    assert zapay_state.state == "https://vw.usezapay.com.br/"
     assert zapay_state.attributes["url"] == "https://vw.usezapay.com.br/"
     assert zapay_state.attributes["informational_only"] is True
     with patch(
@@ -214,6 +214,7 @@ async def test_mock_entry_setup_entities_and_services(hass):
         await hass.async_block_till_done()
     assert create_notification.call_count == 1
     assert "https://vw.usezapay.com.br/" in create_notification.call_args.args[1]
+    assert hass.services.has_service("persistent_notification", "create")
     coordinator = hass.data[DOMAIN][entry.entry_id]
     assert coordinator.enable_trips is True
     binary_ids = hass.states.async_entity_ids("binary_sensor")

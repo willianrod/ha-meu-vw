@@ -9,6 +9,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.setup import async_setup_component
 
 from .const import DOMAIN
 from .coordinator import MeuVwCoordinator
@@ -55,6 +56,7 @@ class MeuVwOpenZapayButton(MeuVwEntity, ButtonEntity):
         return attrs
 
     async def async_press(self) -> None:
+        await async_setup_component(self.hass, "persistent_notification", {})
         language = str(getattr(getattr(self.hass, "config", None), "language", "") or "")
         if language.lower().startswith("pt"):
             message = f"Consulta de débitos veiculares no Zapay: [Abrir Zapay]({self._url})"

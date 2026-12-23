@@ -21,14 +21,15 @@ contains `zapay`, the integration adds:
 
 | Entity | Type | Details |
 |---|---|---|
-| `sensor.<vehicle>_zapay` | sensor | State `available`; attributes `url` (`https://vw.usezapay.com.br/`), `available: true`, `informational_only: true`, `note`. State stays `unknown` if the module is absent. |
-| `button.<vehicle>_open_zapay` | button | Creates a persistent notification with a clickable link to Zapay (local action only; no network request). |
+| `sensor.<vehicle>_zapay` | sensor | State is the Zapay URL (`https://vw.usezapay.com.br/`); attributes `url`, `available: true`, `informational_only: true`, `note`. State stays `unknown` if the module is absent. |
+| `button.<vehicle>_open_zapay` | button | Ensures `persistent_notification` is set up and creates a persistent notification with a clickable link to Zapay (local action only; no network request). |
 
 The same values are available on the `vehicle_details` sensor as
 `zapay_available` and `zapay_url`, and the button exposes `url` in its
 attributes. This is JSON-friendly for a custom Home Assistant dashboard:
 
 ```jinja2
+{{ states('sensor.my_car_zapay') }}
 {{ state_attr('sensor.my_car_zapay', 'url') }}
 ```
 

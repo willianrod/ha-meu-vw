@@ -110,7 +110,9 @@ def _attr_last_trip_ts(state: VehicleState, key: str) -> datetime | None:
 
 def _zapay_value(state: VehicleState) -> str | None:
     if state.vehicle_details.get("zapay_available") is True:
-        return "available"
+        url = state.vehicle_details.get("zapay_url")
+        if isinstance(url, str) and url:
+            return url
     return None
 
 
