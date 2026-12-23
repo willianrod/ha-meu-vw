@@ -423,3 +423,29 @@ def test_interactive_login_requires_username() -> None:
     with pytest.raises(AuthError, match="username"):
         InteractiveLogin(auth).start()
     auth.close()
+
+
+def test_interactive_login_completes_immediate_sso_callback(fixed_clock) -> None:
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={"Location": "myvw://callback#code=sso-interactive-code&state=synthetic-state"},
+    )
+    transport.add(
+        "POST",
+        is_url(TOKEN_URL),
+        json_data={
+            "access_token": "sso-interactive-access",
+            "refresh_token": "sso-interactive-refresh",
+            "id_token": "sso-interactive-id",
+            "expires_in": 3600,
+        },
+    )
+    auth = make_auth(transport, fixed_clock)
+    outcome = InteractiveLogin(auth, username=EMAIL, password=PASSWORD).start()
+    assert isinstance(outcome, Session)
+    assert outcome.access_token == "sso-interactive-access"
+    assert outcome.refresh_token == "sso-interactive-refresh"
+    assert len(transport.requests) == 2

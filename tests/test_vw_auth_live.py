@@ -553,3 +553,90 @@ def test_parse_idk_handles_js_literals_with_nested_objects() -> None:
     assert idk["csrf_parameterName"] == "_csrf"
     assert idk["csrf_token"] == "synthetic-password-csrf"
     assert idk["currentLocale"] == "pt-BR"
+
+
+def test_login_completes_immediate_sso_callback(fixed_clock) -> None:
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={
+            "Location": (
+                "myvw://callback#code=sso-code&state=synthetic-state"
+                "&access_token=cb-access&id_token=cb-id"
+            )
+        },
+    )
+    transport.add(
+        "POST",
+        is_url(TOKEN_URL),
+        json_data={
+            "access_token": "sso-access",
+            "refresh_token": "sso-refresh",
+            "id_token": "sso-id",
+            "expires_in": 3600,
+        },
+    )
+    auth = make_auth(transport, fixed_clock)
+    session = auth.login(EMAIL, PASSWORD)
+    assert session.access_token == "sso-access"
+    assert session.refresh_token == "sso-refresh"
+    assert session.id_token == "sso-id"
+    token_requests = transport.calls("POST", "/oidc/v1/token")
+    assert len(token_requests) == 1
+    assert body_form(token_requests[0]) == {
+        "grant_type": "authorization_code",
+        "code": "sso-code",
+        "redirect_uri": "myvw://callback",
+    }
+    assert len(transport.requests) == 2
+
+
+def test_login_retries_password_flow_after_stale_sso_callback(fixed_clock) -> None:
+    transport = FakeHttpTransport()
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={"Location": "myvw://callback#error=access_denied&error_description=stale+sso"},
+    )
+    transport.add(
+        "GET",
+        lambda url: url.startswith(AUTHORIZE_URL + "?"),
+        status=302,
+        headers={
+            "Location": f"{IDENTITY}/signin-service/v1/{DEFAULT_CLIENT_ID}?relayState=synthetic-relay-0"
+        },
+    )
+    transport.add(
+        "GET",
+        is_signin_page,
+        body=load_fixture("auth_login_identifier.html"),
+    )
+    transport.add(
+        "POST",
+        is_url(SIGNIN_IDENTIFIER_URL),
+        body=load_fixture("auth_login_password.html"),
+    )
+    transport.add(
+        "POST",
+        is_url(SIGNIN_AUTHENTICATE_URL),
+        status=302,
+        headers={"Location": "myvw://callback#code=form-code&state=synthetic-state"},
+    )
+    transport.add(
+        "POST",
+        is_url(TOKEN_URL),
+        json_data={
+            "access_token": "token-access",
+            "id_token": "token-id",
+            "refresh_token": "refresh-after-retry",
+            "expires_in": 3600,
+        },
+    )
+    auth = make_auth(transport, fixed_clock)
+    session = auth.login(EMAIL, PASSWORD)
+    assert session.refresh_token == "refresh-after-retry"
+    assert len(transport.calls("GET", "/oidc/v1/authorize")) == 2
+    assert len(transport.calls("POST", "/login/identifier")) == 1

@@ -1464,14 +1464,31 @@ class VwAuthClient(AuthClient):
         nonce = self._nonce or secrets.token_urlsafe(24)
         authorize_url = self._build_authorize_url(state, nonce)
 
-        response = self._request("GET", authorize_url, context="authorize request")
-        self._raise_for_status(response, "VW authorize request")
-        response, callback = self._follow_https_redirects(response)
-        if callback is not None:
-            raise AuthError(
-                "VW authorize redirected straight to the app callback without a "
-                "login page; try again or check the IdP status"
-            )
+        response: requests.Response | None = None
+        callback: str | None = None
+        for attempt in range(2):
+            response = self._request("GET", authorize_url, context="authorize request")
+            self._raise_for_status(response, "VW authorize request")
+            response, callback = self._follow_https_redirects(response)
+            if callback is not None:
+                # A live IdP SSO session redirects straight to myvw://callback
+                # with an authorization code. Complete that exchange instead of
+                # failing the fallback login; if the SSO callback itself is
+                # stale/invalid, drop cookies and retry once with the form flow.
+                try:
+                    return self._complete_callback(callback)
+                except AuthError:
+                    if attempt:
+                        raise
+                    LOGGER.debug(
+                        "VW authorize returned an immediate callback that could not be "
+                        "completed; clearing IdP cookies and retrying password login"
+                    )
+                    self._clear_idp_cookies()
+                    continue
+            break
+        if response is None:  # pragma: no cover - defensive
+            raise AuthError("VW authorize request did not return a response")
         self._raise_for_status(response, "VW authorize request")
         page_url = response.url or authorize_url
         html = response.text or ""
@@ -1768,6 +1785,16 @@ class VwAuthClient(AuthClient):
     def start_interactive_login(self, username: str = "", password: str = "") -> InteractiveLogin:
         """Create an :class:`InteractiveLogin` state machine for this client."""
         return InteractiveLogin(self, username=username, password=password)
+
+    def _clear_idp_cookies(self) -> None:
+        """Drop IdP cookies so the next authorize request shows the login form."""
+        cookies = getattr(self._http, "cookies", None)
+        if cookies is None:
+            return
+        try:
+            cookies.clear()
+        except Exception:  # pragma: no cover - defensive
+            LOGGER.debug("failed to clear VW ID cookies", exc_info=True)
 
     def close(self) -> None:
         """Close the underlying HTTP session."""
@@ -2246,31 +2273,46 @@ class InteractiveLogin:
         state = self._client._state or secrets.token_urlsafe(24)
         nonce = self._client._nonce or secrets.token_urlsafe(24)
         authorize_url = self._client._build_authorize_url(state, nonce)
-        try:
-            response = self._client._request("GET", authorize_url, context="authorize request")
-            self._last_http_status = response.status_code
-            self._client._raise_for_status(response, "VW authorize request")
-            response, callback = self._client._follow_https_redirects(response)
-            self._last_http_status = response.status_code
-            self._last_page_url = response.url or authorize_url
-            LOGGER.debug(
-                "VW interactive start page: HTTP %s %s",
-                response.status_code,
-                self._client._loggable_url(response.url or authorize_url),
-            )
-        except AuthError as exc:
-            self._log_error("start", exc)
-            raise AuthError(
-                self._scrub(str(exc)),
-                status_code=exc.status_code,
-                error_code=exc.error_code,
-                stage=exc.stage,
-            ) from None
-        if callback is not None:
-            raise AuthError(
-                "VW authorize redirected straight to the app callback without a login page; "
-                "try again or check the IdP status"
-            )
+        response: requests.Response | None = None
+        callback: str | None = None
+        for attempt in range(2):
+            try:
+                response = self._client._request("GET", authorize_url, context="authorize request")
+                self._last_http_status = response.status_code
+                self._client._raise_for_status(response, "VW authorize request")
+                response, callback = self._client._follow_https_redirects(response)
+                self._last_http_status = response.status_code
+                self._last_page_url = response.url or authorize_url
+                LOGGER.debug(
+                    "VW interactive start page: HTTP %s %s",
+                    response.status_code,
+                    self._client._loggable_url(response.url or authorize_url),
+                )
+            except AuthError as exc:
+                self._log_error("start", exc)
+                raise AuthError(
+                    self._scrub(str(exc)),
+                    status_code=exc.status_code,
+                    error_code=exc.error_code,
+                    stage=exc.stage,
+                ) from None
+            if callback is not None:
+                # Existing IdP SSO session: complete the callback code exchange.
+                # If it is stale/invalid, clear cookies and retry once.
+                try:
+                    return self._finish_callback(callback)
+                except AuthError:
+                    if attempt:
+                        raise
+                    LOGGER.debug(
+                        "VW interactive authorize returned an immediate callback that could "
+                        "not be completed; clearing IdP cookies and retrying"
+                    )
+                    self._client._clear_idp_cookies()
+                    continue
+            break
+        if response is None:  # pragma: no cover - defensive
+            raise AuthError("VW authorize request did not return a response")
         try:
             self._client._raise_for_status(response, "VW authorize request")
         except AuthError as exc:

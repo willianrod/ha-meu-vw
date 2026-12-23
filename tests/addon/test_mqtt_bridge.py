@@ -101,7 +101,7 @@ def test_discovery_without_commands_and_common_fields() -> None:
         assert payload["device"]["identifiers"] == [topics.node_id]
         assert payload["device"]["manufacturer"] == "Volkswagen"
         assert payload["device"]["model"] == "Volkswagen"
-        assert payload["origin"] == {"name": "ha-meu-vw-addon", "sw_version": "0.4.0"}
+        assert payload["origin"] == {"name": "ha-meu-vw-addon", "sw_version": "0.4.1"}
         unique_ids.append(payload["unique_id"])
     assert len(unique_ids) == len(set(unique_ids))
     assert all(uid.startswith(f"meu_vw_{SLUG}_") for uid in unique_ids)

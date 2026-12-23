@@ -31,7 +31,7 @@ from .const import (
     DEFAULT_REGION,
     DOMAIN,
 )
-from .vwlib.auth import AuthError, MemorySessionStore, Session
+from .vwlib.auth import AuthError, AuthNetworkError, MemorySessionStore, Session
 from .vwlib.capabilities import VehicleCapabilities
 from .vwlib.client import (
     ApiError,
@@ -45,6 +45,14 @@ from .vwlib.config import ClientConfig
 from .vwlib.models import VehicleState
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _is_transient_auth_error(exc: AuthError) -> bool:
+    """Return True when an auth failure is transient and should be retried."""
+    if isinstance(exc, AuthNetworkError):
+        return True
+    status = getattr(exc, "status_code", None)
+    return isinstance(status, int) and (status in (408, 425, 429) or status >= 500)
 
 
 @dataclass(frozen=True)
@@ -173,20 +181,28 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
 
     async def _async_update_data(self) -> dict[str, VehicleSnapshot]:
         try:
-            data = await self.hass.async_add_executor_job(self._poll_vehicles)
-        except AuthError as exc:
-            raise ConfigEntryAuthFailed(str(exc)) from exc
-        except ApiError as exc:
-            status = getattr(exc, "status_code", None)
-            if status in (401, 403):
+            try:
+                data = await self.hass.async_add_executor_job(self._poll_vehicles)
+            except AuthError as exc:
+                if _is_transient_auth_error(exc):
+                    raise UpdateFailed(
+                        f"Meu VW authentication temporarily unavailable: {exc}"
+                    ) from exc
                 raise ConfigEntryAuthFailed(str(exc)) from exc
-            raise UpdateFailed(str(exc)) from exc
-        except UpdateFailed:
-            raise
-        except Exception as exc:
-            raise UpdateFailed(f"Unexpected error polling Meu VW: {exc}") from exc
-        self._persist_session()
-        return data
+            except ApiError as exc:
+                status = getattr(exc, "status_code", None)
+                if status in (401, 403):
+                    raise ConfigEntryAuthFailed(str(exc)) from exc
+                raise UpdateFailed(str(exc)) from exc
+            except UpdateFailed:
+                raise
+            except Exception as exc:
+                raise UpdateFailed(f"Unexpected error polling Meu VW: {exc}") from exc
+            return data
+        finally:
+            # Persist a rotated session even if a later API call fails, so a
+            # one-time refresh token is never lost.
+            self._persist_session()
 
     def _persist_session(self) -> None:
         session = getattr(self.client, "session", None)
@@ -237,23 +253,29 @@ class MeuVwCoordinator(DataUpdateCoordinator[dict[str, VehicleSnapshot]]):
             )
             spin_value = spinner or None
         try:
-            result = await self.hass.async_add_executor_job(
-                partial(
-                    self.client.send_command,
-                    resolved,
-                    command,
-                    spin=spin_value,
+            try:
+                result = await self.hass.async_add_executor_job(
+                    partial(
+                        self.client.send_command,
+                        resolved,
+                        command,
+                        spin=spin_value,
+                    )
                 )
-            )
-        except AuthError as exc:
-            raise ConfigEntryAuthFailed(str(exc)) from exc
-        except ApiError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        except ValueError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        self._persist_session()
-        if not result.success:
-            raise HomeAssistantError(result.message or f"{command.value} failed")
+            except AuthError as exc:
+                if _is_transient_auth_error(exc):
+                    raise HomeAssistantError(
+                        f"Meu VW authentication temporarily unavailable: {exc}"
+                    ) from exc
+                raise ConfigEntryAuthFailed(str(exc)) from exc
+            except ApiError as exc:
+                raise HomeAssistantError(str(exc)) from exc
+            except ValueError as exc:
+                raise HomeAssistantError(str(exc)) from exc
+            if not result.success:
+                raise HomeAssistantError(result.message or f"{command.value} failed")
+        finally:
+            self._persist_session()
         await self.async_request_refresh()
         return result
 

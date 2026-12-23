@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1372,3 +1372,95 @@ async def test_config_flow_surfaces_real_vw_http_400_401_details(hass, case, exp
     for fragment in expected_detail:
         assert fragment in detail, detail
     assert "synthetic-password" not in detail
+
+
+async def test_coordinator_persists_rotated_session_on_failed_poll(hass):
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.ha_meu_vw.coordinator import MeuVwCoordinator
+    from custom_components.ha_meu_vw.vwlib.auth import Session
+    from custom_components.ha_meu_vw.vwlib.client import ApiError
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="coordinator-persist-test",
+        data={CONF_MOCK: False, CONF_USERNAME: "driver@example.test", CONF_PASSWORD: "secret"},
+    )
+    entry.add_to_hass(hass)
+
+    class RotatingThenFailingClient:
+        def __init__(self) -> None:
+            self._session = Session(
+                access_token="old-access",
+                refresh_token="old-refresh",
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+
+        @property
+        def session(self):
+            return self._session
+
+        def login(self) -> None:
+            self._session = Session(
+                access_token="new-access",
+                refresh_token="new-refresh",
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+
+        def list_vehicles(self):
+            raise ApiError("VW API GET failed (HTTP 500)", status_code=500)
+
+        def close(self) -> None:
+            return None
+
+    client = RotatingThenFailingClient()
+    with patch("custom_components.ha_meu_vw.coordinator.create_client", return_value=client):
+        coordinator = MeuVwCoordinator(hass, entry)
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    assert entry.data[CONF_SESSION]["refresh_token"] == "new-refresh"
+
+
+async def test_coordinator_distinguishes_transient_and_reauth_auth_errors(hass):
+    from homeassistant.exceptions import ConfigEntryAuthFailed
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.ha_meu_vw.coordinator import MeuVwCoordinator
+    from custom_components.ha_meu_vw.vwlib.auth import AuthError, AuthNetworkError
+
+    class RaisingClient:
+        def __init__(self, exc: Exception) -> None:
+            self.exc = exc
+
+        @property
+        def session(self):
+            return None
+
+        def login(self) -> None:
+            raise self.exc
+
+        def close(self) -> None:
+            return None
+
+    cases = (
+        (AuthNetworkError("VW token request failed: network error", stage="token"), UpdateFailed),
+        (AuthError("rate limited", status_code=429, stage="token"), UpdateFailed),
+        (
+            AuthError("invalid_grant", error_code="invalid_grant", stage="token"),
+            ConfigEntryAuthFailed,
+        ),
+    )
+    for index, (exc, expected) in enumerate(cases):
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id=f"coordinator-auth-test-{index}",
+            data={CONF_MOCK: False, CONF_USERNAME: "driver@example.test", CONF_PASSWORD: "secret"},
+        )
+        entry.add_to_hass(hass)
+        with patch(
+            "custom_components.ha_meu_vw.coordinator.create_client",
+            return_value=RaisingClient(exc),
+        ):
+            coordinator = MeuVwCoordinator(hass, entry)
+        with pytest.raises(expected):
+            await coordinator._async_update_data()

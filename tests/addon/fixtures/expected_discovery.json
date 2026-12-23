@@ -11,14 +11,14 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "distance",
         "json_attributes_topic": "meu_vw/vwmock00000000001/state",
         "name": "Odometer",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -41,13 +41,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:gas-station",
         "name": "Fuel level",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -70,13 +70,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:fuel",
         "name": "Fuel consumption",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -99,13 +99,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "voltage",
         "name": "Battery voltage",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -128,13 +128,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "lock",
         "name": "Doors locked",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -155,13 +155,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "opening",
         "name": "Doors open",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -182,13 +182,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "opening",
         "name": "Windows open",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -209,13 +209,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "connectivity",
         "name": "Online",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -236,13 +236,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "device_class": "running",
         "name": "Engine running",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -263,14 +263,14 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:car",
         "json_attributes_topic": "meu_vw/vwmock00000000001/location",
         "name": "Location",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -291,13 +291,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "name": "Central locking",
         "optimistic": false,
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_lock": "LOCK",
@@ -323,13 +323,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:bullhorn",
         "name": "Honk",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -350,13 +350,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:car-light-high",
         "name": "Flash lights",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -377,13 +377,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:bullhorn",
         "name": "Honk and flash",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -404,13 +404,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:engine",
         "name": "Engine start",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",
@@ -431,13 +431,13 @@
           "manufacturer": "Volkswagen",
           "model": "Volkswagen",
           "name": "Meu VW VWMOCK00000000001",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "icon": "mdi:engine-off",
         "name": "Engine stop",
         "origin": {
           "name": "ha-meu-vw-addon",
-          "sw_version": "0.4.0"
+          "sw_version": "0.4.1"
         },
         "payload_available": "online",
         "payload_not_available": "offline",

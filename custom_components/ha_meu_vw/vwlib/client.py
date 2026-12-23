@@ -1152,12 +1152,16 @@ class VwVehicleClient(VehicleClient):
         if session.refresh_token:
             try:
                 return self.auth.refresh(session)
-            except AuthError:
+            except AuthError as exc:
                 # A revoked/expired refresh token should not wedge the addon
                 # forever when the user configured username/password.
                 if self.config.username and self.config.password:
-                    LOGGER.warning("VW refresh failed; falling back to password login")
-                    return self._password_login()
+                    LOGGER.warning("VW refresh failed (%s); falling back to password login", exc)
+                    try:
+                        return self._password_login()
+                    except AuthError as login_exc:
+                        LOGGER.warning("VW password login fallback failed: %s", login_exc)
+                        raise
                 raise
         return self._password_login()
 
