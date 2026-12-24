@@ -114,13 +114,19 @@
         "description": "Intervalo de atualização, seleção de veículo e comandos remotos.",
         "data": {
           "poll_interval": "Intervalo de atualização (segundos)",
+          "enable_location_tracking": "Consulta rápida de localização com o carro ligado",
+          "location_poll_interval": "Intervalo de localização com o carro ligado (segundos)",
+          "location_grace_period": "Manter localização rápida após desligar (segundos)",
           "spin": "SPIN (partida/parada remota do motor)",
           "enable_commands": "Habilitar comandos remotos",
           "vins": "Veículos a importar (deixe vazio para todos os veículos da conta)",
           "enable_trips": "Habilitar estatísticas de viagens (mensal)"
         },
         "data_description": {
-          "poll_interval": "Segundos entre consultas à API (60-3600). Consultas mais frequentes que 5 minutos podem atingir limites do VW.",
+          "poll_interval": "Segundos entre consultas completas de status/telemetria (60-3600). Consultas mais frequentes que 5 minutos podem atingir limites do VW.",
+          "enable_location_tracking": "Quando o sinal de ignição/carro ligado está ativo, consulta apenas o endpoint leve latestLocation entre as consultas completas para rastreamento de viagens. Ativo por padrão.",
+          "location_poll_interval": "Segundos entre requisições latestLocation com o carro ligado (15-300; padrão 30). As consultas completas de status continuam no intervalo normal.",
+          "location_grace_period": "Segundos extras de localização rápida após o carro ser visto desligado (0-900; padrão 120), para capturar a posição final estacionada. Use 0 para parar imediatamente.",
           "spin": "PIN de segurança opcional usado pelo motor. Fica salvo na entrada e é omitido nos diagnósticos.",
           "enable_commands": "Controla se trava, buzina/luzes e motor ficam disponíveis.",
           "vins": "Selecione um ou mais veículos após a descoberta; deixe vazio para importar todos os veículos da conta.",

@@ -149,7 +149,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
                 if coordinator not in coordinators:
                     coordinators.append(coordinator)
         for coordinator in coordinators:
-            await coordinator.async_request_refresh()
+            await coordinator.async_request_full_refresh()
 
     hass.services.async_register(
         DOMAIN,

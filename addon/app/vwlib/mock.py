@@ -16,7 +16,7 @@ from typing import Any
 from .auth import AuthError, MockAuthClient, Session
 from .capabilities import Powertrain, VehicleCapabilities
 from .client import CommandResult, VehicleClient, VehicleCommand, VehicleInfo
-from .models import VehicleState
+from .models import LocationReading, VehicleState
 
 MOCK_VIN = "VWMOCK00000000001"
 MOCK_NICKNAME = "Meu VW (mock)"
@@ -165,6 +165,20 @@ class MockVehicleClient(VehicleClient):
         if vin != state.vin:
             raise ValueError(f"unknown vehicle VIN {vin!r}")
         return replace(state, captured_at=_aware_utc(self._clock))
+
+    def get_latest_location(self, vin: str) -> LocationReading | None:
+        """Return the mock fixture's current GPS location without moving."""
+        self._require_login()
+        state = self._ensure_loaded()
+        if vin != state.vin:
+            raise ValueError(f"unknown vehicle VIN {vin!r}")
+        return LocationReading(
+            latitude=state.latitude,
+            longitude=state.longitude,
+            location_at=state.location_at,
+            heading=state.heading,
+            location_source=state.location_source,
+        )
 
     def send_command(
         self,

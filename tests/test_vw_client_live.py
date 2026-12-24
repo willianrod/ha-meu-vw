@@ -19,7 +19,7 @@ from vwlib.client import (
     parse_api_timestamp,
 )
 from vwlib.config import ClientConfig
-from vwlib.models import VehicleState
+from vwlib.models import LocationReading, VehicleState
 
 
 def build_config(options: dict[str, Any], runtime: dict[str, Any] | None = None) -> ClientConfig:
@@ -437,6 +437,83 @@ def test_get_telemetry_maps_status_telemetry_online_and_latest_location(
         assert request.headers["Content-Type"] == "application/json"
         assert request.headers["vin"] == VIN
         assert request.headers["x-user-locale"] == "pt-BR"
+
+
+def test_get_latest_location_uses_only_location_endpoint_and_new_shape(
+    tmp_path: Path, fixed_clock
+) -> None:
+    seed_session(tmp_path, fixed_clock)
+    transport = FakeHttpTransport()
+    transport.add("GET", CONFIG_URL, json_data=load_json("api_country_config.json"))
+    moving = load_json("api_latest_location_moving.json")
+    transport.add("GET", LOCATION_URL, json_data=moving)
+    transport.add("GET", LOCATION_URL, json_data={"data": {}})
+    client = make_client(tmp_path, fixed_clock, transport)
+    client.login()
+
+    reading = client.get_latest_location(VIN)
+    assert reading == LocationReading(
+        latitude=-23.5505,
+        longitude=-46.6333,
+        location_at=datetime(2026, 12, 22, 14, 5, 30, tzinfo=UTC),
+        heading="NORTH",
+        location_source="vehicleStatus",
+    )
+    # First call loads/caches the config for vehicleId resolution; the second
+    # hits ONLY latestLocation and tolerates an empty data object.
+    missing = client.get_latest_location(VIN)
+    assert missing is None
+    assert [request.method for request in transport.requests] == ["GET"] * 3
+    assert [request.url for request in transport.requests] == [
+        CONFIG_URL,
+        LOCATION_URL,
+        LOCATION_URL,
+    ]
+
+
+def test_get_latest_location_propagates_rate_limit_without_status_poll(
+    tmp_path: Path, fixed_clock
+) -> None:
+    seed_session(tmp_path, fixed_clock)
+    transport = FakeHttpTransport()
+    transport.add("GET", CONFIG_URL, json_data=load_json("api_country_config.json"))
+    transport.add(
+        "GET",
+        LOCATION_URL,
+        status=429,
+        headers={"Retry-After": "120"},
+        json_data={"message": "rate limited"},
+    )
+    client = make_client(tmp_path, fixed_clock, transport)
+    client.login()
+    with pytest.raises(ApiError, match="HTTP 429") as exc_info:
+        client.get_latest_location(VIN)
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.retry_after == "120"
+    assert [request.url for request in transport.requests] == [CONFIG_URL, LOCATION_URL]
+
+
+def test_get_telemetry_maps_clamp_on_car_signal(tmp_path: Path, fixed_clock) -> None:
+    seed_session(tmp_path, fixed_clock)
+    transport = FakeHttpTransport()
+    transport.add("GET", CONFIG_URL, json_data=load_json("api_country_config.json"))
+    status_data = load_json("api_vehicle_status_on.json")
+    transport.add("GET", STATUS_URL, json_data=status_data)
+    transport.add("GET", ONLINE_URL, json_data={"status": "device.connected"})
+    transport.add(
+        "GET",
+        LOCATION_URL,
+        json_data=load_json("api_latest_location_moving.json"),
+    )
+    client = make_client(tmp_path, fixed_clock, transport)
+    client.login()
+    state = client.get_telemetry(VIN)
+    assert state.clamp_state == "ON"
+    assert state.car_on is True
+    assert state.location_at == datetime(2026, 12, 22, 14, 5, 30, tzinfo=UTC)
+    # Telemetry block is inactive in the synthetic config; status location works.
+    assert state.latitude == -23.5505
+    assert state.longitude == -46.6333
 
 
 def test_get_telemetry_tolerates_optional_endpoint_failures(tmp_path: Path, fixed_clock) -> None:
@@ -1114,6 +1191,8 @@ def test_get_telemetry_maps_live_extended_fields_and_omits_identifiers(
     assert state.latitude == -23.5505
     assert state.longitude == -46.6333
     assert state.location_at == datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+    assert state.clamp_state == "OFF"
+    assert state.car_on is False
     assert state.heading == "NORTH"
     assert state.location_source == "vehicleStatus"
     assert state.online is True

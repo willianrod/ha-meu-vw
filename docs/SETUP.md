@@ -68,10 +68,17 @@ Assistant.
    integration's **Configure** button to adjust options:
    - **Poll interval** (default 300 s; allowed 60–3600 s, keep at least 300 s
      to avoid VW rate limits);
+   - **Fast location polling while the car is on** (enabled by default; polls
+     only `latestLocation` at 30 s by default while on/grace, configurable
+     15–300 s), with a **post-off grace period** (default 120 s, 0–900 s) to
+     capture the final parked position — see
+     [`docs/LOCATION-TRACKING.md`](LOCATION-TRACKING.md);
    - **Vehicles to import** — multi-select list of discovered vehicles
      (leave empty to import all vehicles in the account);
    - **Enable remote commands** — lock/unlock, honk/flash and engine buttons
      and service calls;
+   - **Enable trip statistics** — monthly aggregate trip statistics
+     (independent of adaptive location tracking);
    - **SPIN** — optional security PIN used for SPIN validation and engine
      start/stop (stored in the config entry and redacted from diagnostics).
 
@@ -101,7 +108,7 @@ password.
 | Multiple steps (e.g. OTP then terms) | Each page is presented in turn; cookies and hidden fields are preserved. |
 | CAPTCHA, JavaScript-only widget, device approval, authenticator app, "check your other device", anti-bot page | These cannot be automated headlessly. The flow shows **Manual VW ID verification**: complete the step in the official Meu VW app/browser and paste a **refresh token**, or use **Advanced: browser sign-in** (below) which lets you finish the full login in a real browser and paste the callback URL. |
 | E-mail not registered / VW offers account registration | The login stops with an `email_not_registered` diagnostic instead of submitting the password to the registration page. Check the e-mail address (or use the browser sign-in option if you intentionally need registration). |
-| Still seeing the old generic "use Avançado para colar um refresh token" text with no diagnostic line | That exact wording is from v0.2.0; update the HACS integration to **v0.3.1+ (latest v0.4.3)** and reload Home Assistant. v0.3.1+ shows the real VW step/HTTP status/error in **Last VW error** and in logs for HTTP 400/401 before or after the password POST. |
+| Still seeing the old generic "use Avançado para colar um refresh token" text with no diagnostic line | That exact wording is from v0.2.0; update the HACS integration to **v0.3.1+ (latest v0.5.0)** and reload Home Assistant. v0.3.1+ shows the real VW step/HTTP status/error in **Last VW error** and in logs for HTTP 400/401 before or after the password POST. |
 | HTTP 400 / `generalErrorBranded` from VW ID | v0.3.1 fixes IDKit form-action resolution (relative `login/authenticate` paths no longer become `/login/login/authenticate`; query strings are stripped only on credential endpoints; empty-action consent/terms forms post to the full current URL with query). The warning log now includes a redacted bounded response body and `errorDescription`/`errorTitle` so any remaining 400 can be diagnosed without debug mode. |
 | Password rejected or generic “VW rejected the e-mail/password” error | The form now shows **Last VW error** with the exact step/HTTP status/VW error code (passwords/tokens redacted). Check the e-mail/password in the official app, wait a few minutes if VW rate-limits attempts, and check the Home Assistant logs (see [Diagnostics and logs](#diagnostics-and-logs)). VW may also require verification or block data-center/automated requests; use the browser sign-in fallback if the detail shows an anti-bot/CAPTCHA/HTTP 403/429 response. |
 | Integration stopped updating for hours and logs show `VW refresh failed` then `VW authorize redirected straight to the app callback` | v0.4.2 fixes the automatic password re-login when VW ID has an active SSO session (it now completes the immediate callback code exchange, and retries once with a fresh login form if the SSO callback is stale). Transient IdP network/5xx/429 errors now retry on the next poll instead of forcing a manual re-auth. Update to **v0.4.2+** and reload Home Assistant. |
@@ -230,10 +237,17 @@ require `enable_commands`, the vehicle's `privileges.*.capabilityStatus` to be
 enforcement and remote-start pairing acceptance are not live-verified yet; see
 the limitations in [README](../README.md) and [API research](API-RESEARCH.md).
 
-**How often does it update?** Default every 300 seconds. VW rate limits are
-unknown; keep ≥ 300 s, avoid restarting repeatedly, and avoid running the
-official app and integration concurrently during commands. HTTP 429 is shown
-with a retry hint and not retried automatically.
+**How often does it update?** Full status/telemetry defaults to every 300
+seconds. While the car is on (or in the post-off grace window), only the
+lightweight `latestLocation` endpoint is polled at `location_poll_interval`
+(default 30 s, configurable 15–300 s) to provide location points for a trip
+visualizer; full polls keep their 300 s cadence. VW rate limits are unknown:
+keep full polling ≥ 300 s, avoid restarting repeatedly, and avoid running the
+official app concurrently during commands. HTTP 429 on location polling is
+backed off using `Retry-After`; other location failures use exponential
+backoff while cached data stays available. See
+[`docs/LOCATION-TRACKING.md`](LOCATION-TRACKING.md) for the car-on assumption
+and how to consume the device tracker history.
 
 **Multiple vehicles: will my entities collide?** No. Unique IDs include the
 VIN and devices have separate identifiers; one config entry can poll all

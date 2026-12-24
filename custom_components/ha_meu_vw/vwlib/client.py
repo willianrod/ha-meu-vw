@@ -40,7 +40,7 @@ from .auth import (
     VwAuthClient,
 )
 from .capabilities import VehicleCapabilities, derive_capabilities
-from .models import VehicleState, format_timestamp
+from .models import LocationReading, VehicleState, format_timestamp
 
 LOGGER = logging.getLogger(__name__)
 
@@ -187,6 +187,11 @@ class VehicleClient(ABC):
     @abstractmethod
     def get_telemetry(self, vin: str) -> VehicleState:
         """Fetch and normalize the current state of *vin*."""
+
+    def get_latest_location(self, vin: str) -> LocationReading | None:
+        """Fetch a location-only update; default implementations may return ``None``."""
+        del vin
+        return None
 
     def get_capabilities(self, vin: str) -> VehicleCapabilities:
         """Return the capability snapshot derived during discovery/polling."""
@@ -403,6 +408,68 @@ def _extract_timestamp_field(obj: Any, *keys: str) -> datetime | None:
     if not keys:
         keys = ("timestamp", "eventTimeStamp", "eventTimestamp", "timeStamp")
     return parse_api_timestamp(_pick(mapping, *keys))
+
+
+def parse_latest_location(body: Any) -> LocationReading | None:
+    """Parse a ``latestLocation`` response without raising on partial/invalid data.
+
+    Live shape (2026-12-22)::
+
+        {"data": {"eventTimeStamp": <epoch ms>, "source": "vehicleStatus",
+                  "location": {"latitude": ..., "longitude": ...,
+                               "headingDirection": "NORTH"}}}
+
+    Top-level coordinates/ISO timestamps are also tolerated. Missing fields
+    stay ``None`` so callers preserve cached values instead of overwriting
+    them with blank or fabricated timestamps.
+    """
+    if not isinstance(body, Mapping):
+        return None
+    latest = _unwrap_data(body)
+    if not latest:
+        return None
+    latest_loc = _as_mapping(latest.get("location"))
+    latitude, longitude = _extract_coordinates(latest_loc)
+    if latitude is None or longitude is None:
+        fallback_lat, fallback_lon = _extract_coordinates(latest)
+        if latitude is None:
+            latitude = fallback_lat
+        if longitude is None:
+            longitude = fallback_lon
+    location_at = None
+    if latitude is not None and longitude is not None:
+        location_at = _extract_timestamp_field(
+            latest,
+            "eventTimeStamp",
+            "eventTimestamp",
+            "timestamp",
+            "timeStamp",
+        )
+    heading_raw = latest_loc.get("headingDirection") or latest.get("headingDirection")
+    heading = heading_raw.strip() if isinstance(heading_raw, str) and heading_raw.strip() else None
+    source_raw = latest.get("source")
+    location_source = (
+        source_raw.strip() if isinstance(source_raw, str) and source_raw.strip() else None
+    )
+    if latitude is None or longitude is None:
+        latitude = None
+        longitude = None
+        location_at = None
+    if (
+        latitude is None
+        and longitude is None
+        and location_at is None
+        and heading is None
+        and location_source is None
+    ):
+        return None
+    return LocationReading(
+        latitude=latitude,
+        longitude=longitude,
+        location_at=location_at,
+        heading=heading,
+        location_source=location_source,
+    )
 
 
 def _sanitize_message(value: Any, limit: int = ERROR_MESSAGE_LIMIT) -> str:
@@ -2665,6 +2732,21 @@ class VwVehicleClient(VehicleClient):
             LOGGER.warning("optional %s request failed for %s: %s", label, vin, exc)
             return None
 
+    def get_latest_location(self, vin: str) -> LocationReading | None:
+        """Fetch only ``latestLocation`` for adaptive on/grace tracking.
+
+        This deliberately skips status, online, telemetry and config/trip
+        lookups; the coordinator still polls full telemetry at the normal slow
+        interval. HTTP/rate-limit errors propagate so the caller can back off.
+        """
+        vin = vin.strip()
+        if not vin:
+            raise ValueError("vin must not be empty")
+        vehicle_id = self._resolve_vehicle_id(vin)
+        path = LATEST_LOCATION_PATH.format(vehicle_id=quote(vehicle_id, safe=""))
+        body = self._request("GET", path, vin=vin)
+        return parse_latest_location(body)
+
     def get_telemetry(self, vin: str) -> VehicleState:
         vin = vin.strip()
         if not vin:
@@ -2750,30 +2832,16 @@ class VwVehicleClient(VehicleClient):
         location_path = LATEST_LOCATION_PATH.format(vehicle_id=quote(vehicle_id, safe=""))
         latest_body = self._request_optional(location_path, vin=vin, label="latest location")
         if latest_body is not None:
-            latest = _unwrap_data(latest_body)
-            latest_loc = _as_mapping(latest.get("location"))
-            latest_lat, latest_lon = _extract_coordinates(latest_loc)
-            if latest_lat is None or latest_lon is None:
-                fallback_lat, fallback_lon = _extract_coordinates(latest)
-                latest_lat = latest_lat if latest_lat is not None else fallback_lat
-                latest_lon = latest_lon if latest_lon is not None else fallback_lon
-            if latest_lat is not None and latest_lon is not None:
-                status_lat, status_lon = latest_lat, latest_lon
-                latest_at = _extract_timestamp_field(
-                    latest,
-                    "eventTimeStamp",
-                    "eventTimestamp",
-                    "timestamp",
-                    "timeStamp",
-                )
-                if latest_at is not None:
-                    location_at = latest_at
-            heading = latest_loc.get("headingDirection") or latest.get("headingDirection")
-            if isinstance(heading, str) and heading.strip():
-                canonical["heading"] = heading.strip()
-            source = latest.get("source")
-            if isinstance(source, str) and source.strip():
-                canonical["location_source"] = source.strip()
+            reading = parse_latest_location(latest_body)
+            if reading is not None:
+                if reading.latitude is not None and reading.longitude is not None:
+                    status_lat, status_lon = reading.latitude, reading.longitude
+                if reading.location_at is not None:
+                    location_at = reading.location_at
+                if reading.heading:
+                    canonical["heading"] = reading.heading
+                if reading.location_source:
+                    canonical["location_source"] = reading.location_source
 
         if status_lat is not None:
             canonical["latitude"] = status_lat

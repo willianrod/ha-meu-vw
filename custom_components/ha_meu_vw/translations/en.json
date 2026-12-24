@@ -114,13 +114,19 @@
         "description": "Polling, vehicle selection and remote command settings.",
         "data": {
           "poll_interval": "Poll interval (seconds)",
+          "enable_location_tracking": "Fast location polling while the car is on",
+          "location_poll_interval": "Location poll interval while on (seconds)",
+          "location_grace_period": "Keep fast location after car turns off (seconds)",
           "spin": "SPIN (remote engine start/stop)",
           "enable_commands": "Enable remote commands",
           "vins": "Vehicles to import (leave empty for all vehicles in the account)",
           "enable_trips": "Enable trip statistics (monthly)"
         },
         "data_description": {
-          "poll_interval": "Seconds between API polls (60-3600). Polling faster than 5 minutes may hit VW rate limits.",
+          "poll_interval": "Seconds between full status/telemetry polls (60-3600). Polling faster than 5 minutes may hit VW rate limits.",
+          "enable_location_tracking": "When the ignition/car-on signal is active, poll only the lightweight latestLocation endpoint between full polls for trip tracking. Default on.",
+          "location_poll_interval": "Seconds between latestLocation requests while the car is on (15-300; default 30). Full status polls keep using the normal poll interval.",
+          "location_grace_period": "Extra seconds to keep fast location polling after the car is first seen off (0-900; default 120), to capture the final parked position. Set to 0 to stop immediately.",
           "spin": "Optional security PIN used by engine start/stop. Stored in the config entry; redacted in diagnostics.",
           "enable_commands": "Controls whether lock, honk/flash and engine actions are exposed.",
           "vins": "Select one or more vehicles after discovery; leave empty to import every vehicle in the account.",

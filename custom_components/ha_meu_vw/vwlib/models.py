@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -395,6 +395,51 @@ _OPTIONAL_TIMESTAMPS: tuple[str, ...] = (
     "online_checked_at",
 )
 
+_CLAMP_ON_VALUES = frozenset(
+    {
+        "ON",
+        "TRUE",
+        "1",
+        "ACTIVE",
+        "RUNNING",
+        "STARTED",
+        "IGNITION_ON",
+        "ENGINE_ON",
+        "CAR_ON",
+        "CLAMP_ON",
+    }
+)
+_CLAMP_OFF_VALUES = frozenset(
+    {
+        "OFF",
+        "FALSE",
+        "0",
+        "INACTIVE",
+        "STOPPED",
+        "IDLE",
+        "IGNITION_OFF",
+        "ENGINE_OFF",
+        "CAR_OFF",
+        "CLAMP_OFF",
+    }
+)
+
+
+@dataclass(frozen=True)
+class LocationReading:
+    """Location-only update parsed from ``latestLocation``.
+
+    ``location_at`` is the upstream ``eventTimeStamp`` (or equivalent). Fields
+    absent from a response stay ``None`` so a caller can preserve the cached
+    value instead of overwriting it with an invented timestamp or blank.
+    """
+
+    latitude: float | None = None
+    longitude: float | None = None
+    location_at: datetime | None = None
+    heading: str | None = None
+    location_source: str | None = None
+
 
 @dataclass(frozen=True)
 class VehicleState:
@@ -624,3 +669,65 @@ class VehicleState:
         if self.latitude is None or self.longitude is None:
             return None
         return {"latitude": self.latitude, "longitude": self.longitude}
+
+    @property
+    def car_on(self) -> bool | None:
+        """Best-effort car-on/ignition signal for adaptive location polling.
+
+        Live 2026-12-22 status payloads include ``clampState`` (observed
+        ``OFF``); the app bytecode does not parse it, so ``ON`` is the
+        documented assumption for the active value. When ``clampState`` is
+        missing/unrecognized, tolerant ``engine_running`` aliases already
+        mapped from status/telemetry are used as the fallback signal. Unknown/
+        missing values stay ``None`` so callers default to normal (slow)
+        polling instead of hammering VW.
+        """
+        ignition: bool | None = None
+        if isinstance(self.clamp_state, str) and self.clamp_state.strip():
+            normalized = self.clamp_state.strip().upper().replace("-", "_").replace(" ", "_")
+            if normalized in _CLAMP_ON_VALUES:
+                ignition = True
+            elif normalized in _CLAMP_OFF_VALUES:
+                ignition = False
+        if ignition is not None:
+            return ignition
+        if self.engine_running is not None:
+            return self.engine_running
+        return None
+
+    def with_location(
+        self,
+        reading: LocationReading,
+        *,
+        captured_at: datetime | None = None,
+    ) -> VehicleState:
+        """Merge a location-only reading without losing cached fields.
+
+        Missing coordinates/timestamp/heading/source in the reading keep the
+        cached values. A reading whose timestamp is older than the cached
+        ``location_at`` is ignored as stale. Returns ``self`` unchanged when
+        nothing new is present so adaptive polling causes no needless state
+        churn.
+        """
+        updates: dict[str, Any] = {}
+        if reading.latitude is not None and reading.longitude is not None:
+            if (
+                reading.location_at is not None
+                and self.location_at is not None
+                and reading.location_at < self.location_at
+            ):
+                return self
+            updates["latitude"] = reading.latitude
+            updates["longitude"] = reading.longitude
+            if reading.location_at is not None:
+                updates["location_at"] = reading.location_at
+        if reading.heading is not None:
+            updates["heading"] = reading.heading
+        if reading.location_source is not None:
+            updates["location_source"] = reading.location_source
+        changes = {name: value for name, value in updates.items() if getattr(self, name) != value}
+        if not changes:
+            return self
+        if captured_at is not None:
+            changes["captured_at"] = captured_at
+        return replace(self, **changes)

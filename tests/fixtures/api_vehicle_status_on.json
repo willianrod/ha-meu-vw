@@ -1,0 +1,52 @@
+{
+  "data": {
+    "lockStatus": "LOCKED",
+    "exteriorStatus": {
+      "doorStatus": {
+        "frontLeft": "CLOSED",
+        "frontRight": "CLOSED",
+        "rearLeft": "CLOSED",
+        "rearRight": "CLOSED",
+        "trunk": "CLOSED",
+        "hood": "CLOSED"
+      },
+      "doorLockStatus": {
+        "frontLeft": "LOCKED",
+        "frontRight": "LOCKED",
+        "rearLeft": "LOCKED",
+        "rearRight": "LOCKED"
+      },
+      "windowStatus": {
+        "frontLeft": "CLOSED",
+        "frontRight": "CLOSED",
+        "rearLeft": "CLOSED",
+        "rearRight": "CLOSED",
+        "sunRoof": "UNSUPPORTED"
+      },
+      "lightStatus": {
+        "parking": "OFF"
+      }
+    },
+    "powerStatus": {
+      "cruiseRange": 470,
+      "fuelPercentRemaining": 100,
+      "cruiseRangeUnits": "KM"
+    },
+    "currentMileage": 18100,
+    "fuelConsumption": 13.2,
+    "timestamp": "2026-12-22T14:05:00Z",
+    "location": {
+      "latitude": "-23.5610",
+      "longitude": "-46.6410",
+      "timestamp": "2026-12-22T14:05:00Z"
+    },
+    "lastParkedLocation": {
+      "latitude": "-23.5610",
+      "longitude": "-46.6410",
+      "timestamp": "2026-12-22T14:05:00Z"
+    },
+    "instrumentCluserTime": "2026-12-22T11:05:00",
+    "clampState": "ON",
+    "platform": "MQB"
+  }
+}

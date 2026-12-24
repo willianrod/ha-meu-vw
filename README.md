@@ -41,6 +41,13 @@ Supervisor add-on and FAQ.
   [`docs/ZAPAY.md`](docs/ZAPAY.md).
 - **Remote commands**: lock/unlock, honk/flash, engine start/stop (subject to
   vehicle privileges and live SPIN/pairing acceptance — see limitations).
+- **Adaptive location tracking**: while the car is on (status
+  `clampState`/engine-running signal) and for a grace window after it is seen
+  off, the coordinator polls only `latestLocation` at a fast configurable
+  interval (default 30 s) so a trip visualizer can use the device tracker; full
+  status/telemetry stays at the normal slow interval. Includes HTTP 429
+  `Retry-After`/exponential backoff and cached-timestamp preservation. See
+  [`docs/LOCATION-TRACKING.md`](docs/LOCATION-TRACKING.md).
 - **Services**, **options flow**, **diagnostics** (credentials, tokens, SPIN
   and session data redacted), English and Brazilian Portuguese translations.
 - **Optional Supervisor add-on** (`addon/`, MQTT Discovery + ingress UI),
@@ -144,7 +151,10 @@ Options flow (**Configure**):
 
 | Option | Default | Description |
 |---|---|---|
-| `poll_interval` | `300` | Seconds between polls (allowed range 60–3600; keep ≥ 300 to avoid rate limits). |
+| `poll_interval` | `300` | Seconds between full status/telemetry polls (allowed range 60–3600; keep ≥ 300 to avoid rate limits). |
+| `enable_location_tracking` | `true` | Poll the lightweight `latestLocation` endpoint faster while the car is on or in the post-off grace window; disable to use only normal full polls. |
+| `location_poll_interval` | `30` | Seconds between `latestLocation` requests while the car is on (allowed 15–300). Full status polls still use `poll_interval`. |
+| `location_grace_period` | `120` | Extra seconds to keep fast location polling after the car is first seen off (allowed 0–900), to capture the final parked position. |
 | `vins` | `[]` (all) | Multi-select list of discovered vehicles to import; leave empty to import every vehicle in the account. Legacy single-`vin` filters remain supported. |
 | `enable_commands` | `true` | Enable/disable command entities and service calls. |
 | `enable_trips` | `true` | Fetch monthly trip statistics from the read-only Carnet `remotetripstats` endpoint (cached hourly; GPS location arrays are stripped). Set to `false` to skip all trip-statistics requests. |
@@ -167,7 +177,7 @@ than fake zeros.
 | `sensor` | Odometer (km), 12 V battery voltage (V), fuel level (%), ethanol level (%, flex-fuel when reported), fuel consumption (km/L; unit inferred), range (km; created for all vehicles, populated when reported), warning count (with `warnings` attribute). Live-verified extras (2026-12-22): next service (km; enriched attributes include plan, offers, dealer, warranty seals/flags, scheduled booking, recalls and service history), warranty, service plan (state = next revision description; attributes: `plan`, `offers`, `dealer`, `seals`, `scheduled`, recalls, `next_service`), service dealer (state = dealer name; attributes: dealer details), vehicle health report (`ALL_GOOD` etc.; attributes: priority, checked_at, categories, maintenance events), recalls (count; attributes: normalized `recalls`, `recall_count`, `has_recall`, `recall_scheduled`), vehicle details (model code + engine/fuel/transmission/drive/manufacturer/production/platform/OCU/connectivity/available-privileges + `telemetry_status`/`telemetry_status_code`/`telemetry_fresh`/`telemetry_last_update` attributes), clamp state, instrument cluster time, heading. Trip statistics (monthly): `trip_distance_month` (km; attributes include sanitized `trips` dict: summary/comparison/last_trip/recent_trips), `trip_count_month`, `trip_avg_fuel_economy` (km/L), `trip_avg_speed` (km/h), `last_trip_distance`, `last_trip_fuel_economy`, `last_trip_avg_speed`, `last_trip_stops`, `last_trip_start`, `last_trip_end`; all stay unknown when unavailable and never store GPS locations. Zapay (link-only): state is the Zapay URL (`https://vw.usezapay.com.br/`) when the account `modules` includes `zapay`, with attributes `url`, `available`, `informational_only`, `note` — no debt polling (see [docs/ZAPAY.md](docs/ZAPAY.md)). Speculative/supported-when-detected: traction battery level (%), electric range (km), charging power (kW), charging time remaining (min). |
 | `binary_sensor` | Doors open and windows open (aggregate), one entity per door/window key returned by the API (e.g. front/rear left/right, trunk/tailgate, hood, sunroof), per-door lock entities (from `doorLockStatus`; on = locked), per-light entities (from `lightStatus`, e.g. parking lights), online (attributes: `last_checked`, `status_code`). If electric/charging support is reported: charging, plugged in. Engine running (not for BEVs). |
 | `lock` | Central lock (`lock` / `unlock`) using Carro Conectado `lockStatus`, with `door_locks` and `clamp_state` attributes. |
-| `device_tracker` | GPS location from status/latest-location data, with `location_timestamp`, `heading` and `location_source` attributes when available. |
+| `device_tracker` | GPS location from status/latest-location data, with `location_timestamp`, `heading` and `location_source` attributes when available. Updated by fast `latestLocation`-only ticks while the car is on/grace; see [trip visualizer consumption](docs/LOCATION-TRACKING.md#consuming-the-data-for-a-trip-visualizer). |
 | `image` | Vehicle status image: the same layered top-down car used by the official app, rendering open doors (swung-out red door), open windows (red window highlight), open trunk, open bonnet and model-specific body; attributes include `doors_locked`, `doors_open`, `windows_open`, `door_locks`, `open_doors`, `open_windows`, `trunk_open`, `hood_open`, `any_open`, `image_model`. See [docs/VEHICLE-IMAGE.md](docs/VEHICLE-IMAGE.md). |
 | `button` | Honk, flash lights, start engine, stop engine — only with `enable_commands` and explicit capability support (no engine button on BEVs). Open Zapay — shown when the account enables the `zapay` module; pressing it loads `persistent_notification` if needed and creates a persistent notification with the `https://vw.usezapay.com.br/` link (no network call). The same URL is the state of the Zapay sensor. |
 
@@ -301,9 +311,18 @@ details and the implementation-vs-unverified table.
   history, create revalidation intentions or dispatch roadside assistance.
   Trip GPS `locations` and trip IDs are stripped before storage/attributes.
   See [`docs/TRIPS-AND-SERVICE.md`](docs/TRIPS-AND-SERVICE.md).
-- **Rate limits unknown:** poll at 300 s or slower (default 300 s, UI minimum
-  60 s). HTTP 429 is surfaced with a `Retry-After` hint and not retried
-  automatically. Avoid running conflicting sessions with the official app.
+- **Rate limits unknown:** full status/telemetry polling defaults to 300 s
+  (UI minimum 60 s). While the car is on, only the lightweight
+  `latestLocation` endpoint is polled faster (default 30 s); HTTP 429 honors
+  `Retry-After` and other location failures back off exponentially, with
+  cached data kept available. Avoid running conflicting sessions with the
+  official app.
+- **Car-on signal assumption:** live status exposes `clampState` (observed
+  `OFF` only); the integration treats documented `ON` values as car-on and
+  falls back to mapped `engine_running` aliases when absent. Unknown values
+  stay in normal slow mode, so adaptive location is best-effort until a live
+  on-cycle confirms the active value. See
+  [`docs/LOCATION-TRACKING.md`](docs/LOCATION-TRACKING.md).
 - **Add-on:** optional and fixture-tested only; no live Supervisor or MQTT
   broker validation yet (the shared interactive client login was verified via
   the HACS integration).
@@ -312,7 +331,7 @@ details and the implementation-vs-unverified table.
 
 | Check | Status |
 |---|---|
-| Unit, fixture and HA runtime tests | Local `pytest` suite: **421 passed** (includes HA 2026.2.3 runtime harness, login diagnostics/action-resolution, multi-vehicle and add-on tests); `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
+| Unit, fixture and HA runtime tests | Local HA-harness `pytest` suite: **467 passed** (includes HA 2026.2.3 runtime harness, adaptive location scheduling/backoff, login diagnostics/action-resolution, multi-vehicle and add-on tests); lightweight add-on suite: **434 passed, 2 skipped**; `ruff check .`, `ruff format --check .` and `mypy` clean; also wired in `.github/workflows/tests.yml` |
 | Hassfest | Passed locally via `ghcr.io/home-assistant/hassfest` (all 25 plugins, `Integrations: 1`, `Invalid integrations: 0`) |
 | HACS validation action | Passed `ghcr.io/hacs/action:main` (category `integration`) against the public repository: **All (10) checks passed** (archived, brands, description, hacs.json, information, categories, manifest, issues, license, topics); workflow `.github/workflows/validate.yml` runs the same check |
 | Live Meu VW account | **Partially verified** (2026-12-22): interactive e-mail/password login, token refresh, garage discovery and status/telemetry read succeeded on a real BR account/vehicle; MFA/terms, remote commands/SPIN/pairing, BEV/PHEV and other models still unverified live |

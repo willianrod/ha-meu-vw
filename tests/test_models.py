@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from vwlib.client import VehicleCommand
 from vwlib.models import (
+    LocationReading,
     StateValidationError,
     VehicleState,
     format_timestamp,
@@ -477,6 +478,106 @@ def test_extended_live_fields_roundtrip_and_status_maps() -> None:
     assert roundtrip["door_locks"] == {"frontLeft": True, "rearLeft": False}
     assert roundtrip["recalls"] == [{"code": "R1", "title": "Recall"}]
     assert VehicleState.from_dict(roundtrip) == state
+
+
+def test_car_on_signal_prefers_clamp_state_and_falls_back_to_engine() -> None:
+    base = {"vin": "VW1", "captured_at": "2026-12-22T14:05:00Z"}
+    cases = (
+        ({"clamp_state": "OFF"}, False),
+        ({"clamp_state": "off"}, False),
+        ({"clamp_state": "ON"}, True),
+        ({"clamp_state": " on "}, True),
+        ({"clamp_state": "ACC"}, None),
+        ({"clamp_state": ""}, None),
+        ({"clamp_state": "UNKNOWN"}, None),
+        ({"engine_running": True}, True),
+        ({"engine_running": "false"}, False),
+        ({"clamp_state": "OFF", "engine_running": True}, False),
+        ({"clamp_state": "ON", "engine_running": False}, True),
+        ({"clamp_state": "ACC", "engine_running": True}, True),
+        ({}, None),
+    )
+    for extra, expected in cases:
+        state = VehicleState.from_dict({**base, **extra})
+        assert state.car_on is expected, extra
+
+
+def test_with_location_merges_preserves_cached_timestamps_and_rejects_stale() -> None:
+    captured = datetime(2026, 12, 22, 14, 0, tzinfo=UTC)
+    located = datetime(2026, 12, 22, 13, 59, tzinfo=UTC)
+    state = VehicleState(
+        vin="VW1",
+        captured_at=captured,
+        odometer_km=1234.5,
+        doors_locked=True,
+        latitude=-23.55,
+        longitude=-46.63,
+        location_at=located,
+        heading="NORTH",
+        location_source="vehicleStatus",
+        clamp_state="ON",
+    )
+    newer = datetime(2026, 12, 22, 14, 0, 30, tzinfo=UTC)
+    reading = LocationReading(
+        latitude=-23.54,
+        longitude=-46.62,
+        location_at=newer,
+        heading="SOUTH",
+        location_source="vehicleStatus",
+    )
+    new_capture = datetime(2026, 12, 22, 14, 0, 31, tzinfo=UTC)
+    updated = state.with_location(reading, captured_at=new_capture)
+    assert updated.latitude == -23.54
+    assert updated.longitude == -46.62
+    assert updated.location_at == newer
+    assert updated.heading == "SOUTH"
+    assert updated.captured_at == new_capture
+    assert updated.odometer_km == 1234.5
+    assert updated.doors_locked is True
+    assert updated.clamp_state == "ON"
+
+    # A timestamp-less location update keeps the cached location_at.
+    no_timestamp = state.with_location(
+        LocationReading(latitude=-23.53, longitude=-46.61),
+        captured_at=new_capture,
+    )
+    assert no_timestamp.latitude == -23.53
+    assert no_timestamp.location_at == located
+    assert no_timestamp.heading == "NORTH"
+    assert no_timestamp.location_source == "vehicleStatus"
+
+    # Older timestamps are stale and must not overwrite newer cached data.
+    stale = state.with_location(
+        LocationReading(
+            latitude=-23.99,
+            longitude=-46.99,
+            location_at=located - timedelta(seconds=30),
+            heading="WEST",
+        ),
+        captured_at=new_capture,
+    )
+    assert stale is state
+
+    # An identical reading causes no state churn.
+    same = state.with_location(
+        LocationReading(
+            latitude=-23.55,
+            longitude=-46.63,
+            location_at=located,
+            heading="NORTH",
+            location_source="vehicleStatus",
+        ),
+        captured_at=new_capture,
+    )
+    assert same is state
+
+    # Missing coordinates never blank cached lat/lon; heading/source can still merge.
+    heading_only = state.with_location(LocationReading(heading="EAST"))
+    assert heading_only.latitude == -23.55
+    assert heading_only.longitude == -46.63
+    assert heading_only.location_at == located
+    assert heading_only.heading == "EAST"
+    assert state.with_location(LocationReading()) is state
 
 
 def test_extended_field_validation_errors() -> None:

@@ -1,0 +1,11 @@
+{
+  "data": {
+    "eventTimeStamp": 1797948330000,
+    "source": "vehicleStatus",
+    "location": {
+      "latitude": "-23.5505",
+      "longitude": "-46.6333",
+      "headingDirection": "NORTH"
+    }
+  }
+}

@@ -19,7 +19,10 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_CLIENT_SECRET,
     CONF_ENABLE_COMMANDS,
+    CONF_ENABLE_LOCATION_TRACKING,
     CONF_ENABLE_TRIPS,
+    CONF_LOCATION_GRACE_PERIOD,
+    CONF_LOCATION_POLL_INTERVAL,
     CONF_MOCK,
     CONF_PASSWORD,
     CONF_POLL_INTERVAL,
@@ -30,10 +33,17 @@ from .const import (
     CONF_USERNAME,
     CONF_VIN,
     CONF_VINS,
+    DEFAULT_ENABLE_LOCATION_TRACKING,
+    DEFAULT_LOCATION_GRACE_PERIOD,
+    DEFAULT_LOCATION_POLL_INTERVAL,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_REGION,
     DOMAIN,
+    MAX_LOCATION_GRACE_PERIOD,
+    MAX_LOCATION_POLL_INTERVAL,
     MAX_POLL_INTERVAL,
+    MIN_LOCATION_GRACE_PERIOD,
+    MIN_LOCATION_POLL_INTERVAL,
     MIN_POLL_INTERVAL,
     NAME,
 )
@@ -1246,6 +1256,24 @@ class MeuVwOptionsFlow(OptionsFlow):
                 vin_value = _clean(user_input.get(CONF_VIN)).upper()
             options = {
                 CONF_POLL_INTERVAL: int(user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)),
+                CONF_ENABLE_LOCATION_TRACKING: bool(
+                    user_input.get(
+                        CONF_ENABLE_LOCATION_TRACKING,
+                        DEFAULT_ENABLE_LOCATION_TRACKING,
+                    )
+                ),
+                CONF_LOCATION_POLL_INTERVAL: int(
+                    user_input.get(
+                        CONF_LOCATION_POLL_INTERVAL,
+                        DEFAULT_LOCATION_POLL_INTERVAL,
+                    )
+                ),
+                CONF_LOCATION_GRACE_PERIOD: int(
+                    user_input.get(
+                        CONF_LOCATION_GRACE_PERIOD,
+                        DEFAULT_LOCATION_GRACE_PERIOD,
+                    )
+                ),
                 CONF_VIN: vin_value,
                 CONF_VINS: vins,
                 CONF_SPIN: str(user_input.get(CONF_SPIN) or "").strip(),
@@ -1264,6 +1292,48 @@ class MeuVwOptionsFlow(OptionsFlow):
             ): vol.All(
                 vol.Coerce(int),
                 vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL),
+            ),
+            vol.Optional(
+                CONF_ENABLE_LOCATION_TRACKING,
+                default=entry.options.get(
+                    CONF_ENABLE_LOCATION_TRACKING,
+                    entry.data.get(
+                        CONF_ENABLE_LOCATION_TRACKING,
+                        DEFAULT_ENABLE_LOCATION_TRACKING,
+                    ),
+                ),
+            ): selector.BooleanSelector(),
+            vol.Optional(
+                CONF_LOCATION_POLL_INTERVAL,
+                default=entry.options.get(
+                    CONF_LOCATION_POLL_INTERVAL,
+                    entry.data.get(
+                        CONF_LOCATION_POLL_INTERVAL,
+                        DEFAULT_LOCATION_POLL_INTERVAL,
+                    ),
+                ),
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(
+                    min=MIN_LOCATION_POLL_INTERVAL,
+                    max=MAX_LOCATION_POLL_INTERVAL,
+                ),
+            ),
+            vol.Optional(
+                CONF_LOCATION_GRACE_PERIOD,
+                default=entry.options.get(
+                    CONF_LOCATION_GRACE_PERIOD,
+                    entry.data.get(
+                        CONF_LOCATION_GRACE_PERIOD,
+                        DEFAULT_LOCATION_GRACE_PERIOD,
+                    ),
+                ),
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(
+                    min=MIN_LOCATION_GRACE_PERIOD,
+                    max=MAX_LOCATION_GRACE_PERIOD,
+                ),
             ),
         }
         options_union = sorted(set(available_vins) | set(selected_vins))

@@ -434,6 +434,9 @@ async def test_options_flow_updates_and_reloads(hass):
         result["flow_id"],
         {
             "poll_interval": 600,
+            "enable_location_tracking": False,
+            "location_poll_interval": 45,
+            "location_grace_period": 180,
             "vins": [],
             "spin": "9999",
             "enable_commands": False,
@@ -443,6 +446,9 @@ async def test_options_flow_updates_and_reloads(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["poll_interval"] == 600
+    assert entry.options["enable_location_tracking"] is False
+    assert entry.options["location_poll_interval"] == 45
+    assert entry.options["location_grace_period"] == 180
     assert entry.options["vins"] == []
     assert entry.options["spin"] == "9999"
     assert entry.options["enable_commands"] is False
@@ -450,6 +456,10 @@ async def test_options_flow_updates_and_reloads(hass):
     assert entry.state is ConfigEntryState.LOADED
     coordinator = hass.data[DOMAIN][entry.entry_id]
     assert coordinator.enable_trips is False
+    assert coordinator.enable_location_tracking is False
+    assert coordinator.location_poll_interval == 45
+    assert coordinator.location_grace_period == 180
+    assert coordinator.update_interval.total_seconds() == 600
 
     # Commands are disabled after the options reload.
     with pytest.raises(HomeAssistantError):
@@ -1101,6 +1111,9 @@ async def test_multi_vehicle_options_select_subset_and_reload(hass):
             for key, value in result["data_schema"].schema.items()
         }
         assert CONF_VINS in schema
+        assert "enable_location_tracking" in schema
+        assert "location_poll_interval" in schema
+        assert "location_grace_period" in schema
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
             {
