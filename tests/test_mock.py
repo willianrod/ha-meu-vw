@@ -73,6 +73,26 @@ def test_mock_ev_fixture_capabilities(fixed_clock) -> None:
     assert caps.charging is True
 
 
+def test_mock_construction_defers_fixture_read_until_first_call(monkeypatch) -> None:
+    import vwlib.mock as mock_module
+
+    calls: list[int] = []
+    original = mock_module.load_sample_payload
+
+    def tracking_load() -> dict:
+        calls.append(1)
+        return original()
+
+    monkeypatch.setattr(mock_module, "load_sample_payload", tracking_load)
+    client = MockVehicleClient()
+    assert calls == []
+    client.login()
+    assert calls == []
+    vehicles = client.list_vehicles()
+    assert len(calls) == 1
+    assert vehicles[0].vin == MOCK_VIN
+
+
 def test_client_factory_selects_mock_or_live(tmp_path) -> None:
     mock_client = create_client(ClientConfig(mock=True, vin="VINMOCK"))
     mock_client.login()

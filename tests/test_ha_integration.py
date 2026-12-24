@@ -254,6 +254,50 @@ async def _submit_credentials(hass, username: str, password: str):
     )
 
 
+async def test_image_rendering_runs_off_event_loop(hass, monkeypatch) -> None:
+    import threading
+    from dataclasses import replace
+
+    from custom_components.ha_meu_vw import image as image_module
+
+    loop_thread = threading.get_ident()
+    original_render = image_module.render_car_svg
+    render_threads: list[int] = []
+
+    def tracking_render(state, **kwargs):
+        render_threads.append(threading.get_ident())
+        return original_render(state, **kwargs)
+
+    monkeypatch.setattr(image_module, "render_car_svg", tracking_render)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="image-off-loop-test",
+        data={CONF_MOCK: True, CONF_USERNAME: "", CONF_PASSWORD: ""},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert render_threads
+    assert all(thread != loop_thread for thread in render_threads)
+
+    # A coordinator update with a new layer signature must also render
+    # off-loop and write the updated image entity state.
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    vin, snapshot = next(iter(coordinator.data.items()))
+    updated_state = replace(
+        snapshot.state,
+        doors_open={**snapshot.state.doors_open, "frontLeft": True},
+    )
+    before = len(render_threads)
+    coordinator.async_set_updated_data({vin: replace(snapshot, state=updated_state)})
+    await hass.async_block_till_done()
+    assert len(render_threads) > before
+    assert all(thread != loop_thread for thread in render_threads)
+    image_id = hass.states.async_entity_ids("image")[0]
+    assert "frontLeft" in hass.states.get(image_id).attributes["open_doors"]
+
+
 async def test_config_flow_mock_mode(hass):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}

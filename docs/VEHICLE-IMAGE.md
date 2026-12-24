@@ -16,8 +16,10 @@ status payload.
 | Bonnet / hood open (`doorStatus.hood` → `OPEN`) | Red bonnet layer |
 | Model | Bundled layers for Nivus, T-Cross, Taos, Tera, Virtus and Jetta/Vento; unknown models fall back to Nivus |
 
-The image updates only when a rendered opening changes (doors, windows, trunk,
-bonnet or model), so Home Assistant caches it between polls. Entity
+The entity updates only when a rendered opening changes (doors, windows, trunk,
+bonnet or model), so Home Assistant caches it between polls. Asset manifest and
+WebP reads run in Home Assistant's executor (during setup, first image access
+and coordinator updates), never synchronously on the event loop. Entity
 attributes expose the full opening/lock summary:
 
 - `doors_locked`

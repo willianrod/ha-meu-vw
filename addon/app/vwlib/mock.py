@@ -59,19 +59,40 @@ class MockVehicleClient(VehicleClient):
     ) -> None:
         self._clock = clock or _utcnow
         self._auth = auth or MockAuthClient(clock=self._clock)
-        payload = dict(load_sample_payload() if fixture is None else fixture)
-        if vin:
-            payload["vin"] = vin
-        self._state = VehicleState.from_dict(payload)
+        self._fixture = dict(fixture) if fixture is not None else None
+        self._vin_override = vin
+        self._state: VehicleState | None = None
         self._model = model
         self._version_name = version_name
         self._spin = spin
         self._logged_in = False
         self.command_history: list[tuple[str, VehicleCommand]] = []
+        self._capabilities: VehicleCapabilities | None = None
+
+    def _ensure_loaded(self) -> VehicleState:
+        """Load the sample fixture lazily so construction never blocks the loop.
+
+        Home Assistant builds the client on the event loop; callers poll in an
+        executor, so deferring the packaged fixture read here keeps setup free
+        of synchronous disk I/O.
+        """
+        if self._state is not None:
+            return self._state
+        payload = dict(load_sample_payload() if self._fixture is None else self._fixture)
+        if self._vin_override:
+            payload["vin"] = self._vin_override
+        self._state = VehicleState.from_dict(payload)
         self._capabilities = self._build_capabilities()
+        return self._state
+
+    def _loaded_capabilities(self) -> VehicleCapabilities:
+        self._ensure_loaded()
+        assert self._capabilities is not None
+        return self._capabilities
 
     def _build_capabilities(self) -> VehicleCapabilities:
         state = self._state
+        assert state is not None
         electric = (
             state.battery_level_percent is not None
             or state.charging is not None
@@ -104,7 +125,7 @@ class MockVehicleClient(VehicleClient):
 
     @property
     def vin(self) -> str:
-        return self._state.vin
+        return self._ensure_loaded().vin
 
     @property
     def auth(self) -> MockAuthClient:
@@ -120,27 +141,30 @@ class MockVehicleClient(VehicleClient):
 
     def list_vehicles(self) -> list[VehicleInfo]:
         self._require_login()
+        state = self._ensure_loaded()
         return [
             VehicleInfo(
-                vin=self._state.vin,
+                vin=state.vin,
                 nickname=MOCK_NICKNAME,
                 model=self._model,
                 version_name=self._version_name,
-                capabilities=self._capabilities,
+                capabilities=self._loaded_capabilities(),
             )
         ]
 
     def get_capabilities(self, vin: str) -> VehicleCapabilities:
         self._require_login()
-        if vin != self._state.vin:
+        state = self._ensure_loaded()
+        if vin != state.vin:
             raise ValueError(f"unknown vehicle VIN {vin!r}")
-        return self._capabilities
+        return self._loaded_capabilities()
 
     def get_telemetry(self, vin: str) -> VehicleState:
         self._require_login()
-        if vin != self._state.vin:
+        state = self._ensure_loaded()
+        if vin != state.vin:
             raise ValueError(f"unknown vehicle VIN {vin!r}")
-        return replace(self._state, captured_at=_aware_utc(self._clock))
+        return replace(state, captured_at=_aware_utc(self._clock))
 
     def send_command(
         self,
@@ -152,20 +176,21 @@ class MockVehicleClient(VehicleClient):
     ) -> CommandResult:
         del pairing
         self._require_login()
-        if vin != self._state.vin:
+        state = self._ensure_loaded()
+        if vin != state.vin:
             raise ValueError(f"unknown vehicle VIN {vin!r}")
         if not isinstance(command, VehicleCommand):
             raise ValueError(f"unsupported command {command!r}")
         if command is VehicleCommand.LOCK:
-            self._state = replace(self._state, doors_locked=True)
+            self._state = replace(state, doors_locked=True)
         elif command is VehicleCommand.UNLOCK:
-            self._state = replace(self._state, doors_locked=False)
+            self._state = replace(state, doors_locked=False)
         elif command is VehicleCommand.ENGINE_START:
             if self._spin and spin and str(spin) != self._spin:
                 return CommandResult(success=False, message="SPIN rejected (mock)")
-            self._state = replace(self._state, engine_running=True)
+            self._state = replace(state, engine_running=True)
         elif command is VehicleCommand.ENGINE_STOP:
-            self._state = replace(self._state, engine_running=False)
+            self._state = replace(state, engine_running=False)
         self.command_history.append((vin, command))
         return CommandResult(success=True, message=f"{command.value} simulated")
 
